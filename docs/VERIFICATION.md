@@ -14,3 +14,18 @@ Chaque changement suit deux contrôles distincts avant d'être annoncé comme va
 - **À faire** : dépendance, test ou validation encore manquant.
 
 Ne jamais confondre « fichier créé » avec « fonctionnalité opérationnelle ».
+
+
+## État des fonctions persistantes — 22 décembre 2026
+
+| Fonction | État du code | Dépendance / validation restante |
+|---|---|---|
+| Comptes, connexion et pseudo | Créé, relu | PostgreSQL, migration et tests réels |
+| Boutique et inventaire | Créé, relu | PostgreSQL, migration et tests d'achat |
+| Demandes d'amis | Créé, relu | PostgreSQL et tests entre deux comptes |
+| Passe : saison active et affichage des 27 niveaux | Créé, relu | PostgreSQL et test des limites de calendrier |
+| XP du passe et attribution après une partie | À faire | Nécessite le système de partie validé côté serveur |
+| Réclamation des récompenses gratuites/Premium | À faire | Catalogue de récompenses et transactions serveur |
+| Bots avec comportement de jeu | À faire | IA et logique de partie |
+
+Le passe affiche une progression sauvegardée dans `battle_pass_progress`, mais aucun XP n'est attribué par le client. Les récompenses affichées sont des aperçus de conception : elles ne sont pas encore réclamables et ne doivent pas être présentées comme déjà gagnées.
