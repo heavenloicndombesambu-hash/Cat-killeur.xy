@@ -3,48 +3,38 @@
 Jeu multijoueur original de déduction sociale développé par le studio CAT AND COW.
 
 ## État actuel
+La première tranche de développement comprend :
+- un menu web responsive aux couleurs CAT KILLEUR ;
+- des écrans de choix de mode, création de salon, recherche de salons et entrée par code ;
+- un serveur Node.js avec API de création, liste, consultation et entrée dans un salon ;
+- validation côté serveur des pseudos, cartes et capacités de 4 à 20 joueurs ;
+- une salle d'attente qui affiche l'hôte et les joueurs présents ;
+- des tests automatisés du serveur et du parcours de création/entrée.
 
-La base technique comprend :
-- une page d'accueil web responsive dans `client/` ;
-- un serveur HTTP Node.js dans `server/index.js` ;
-- une route `GET /health` ;
-- un test automatisé qui démarre le serveur et vérifie la route de santé et la page d'accueil ;
-- une vérification de syntaxe et un workflow GitHub Actions.
-
-**Le jeu multijoueur n'est pas encore implémenté.** Il n'y a pas encore de comptes, de salons, de synchronisation temps réel, de rôles ni de sauvegarde.
+**Ce n'est pas encore une partie jouable complète.** Les salons sont temporaires (mémoire du serveur), l'actualisation est manuelle et il n'y a pas encore de synchronisation temps réel, de lancement de partie, de déplacements, de rôles, de tâches, de comptes ou de sauvegarde persistante. Les menus Boutique, Passe, Amis, Compte et Réglages sont encore des étapes futures.
 
 ## Architecture
-
-Voir [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) pour l'organisation cible et l'ordre de développement.
+Voir docs/ARCHITECTURE.md et docs/UI_DIRECTION.md.
 
 ## Prérequis
-
 - Node.js 20 ou supérieur
 - npm
 
 ## Démarrage local
-
 Depuis la racine du dépôt :
 
-```bash
-npm start
-```
+    npm start
 
-Ouvrir ensuite `http://localhost:3000`.
-
-Contrôle de santé : `http://localhost:3000/health`.
+Ouvrir ensuite http://localhost:3000.
+Contrôle de santé : http://localhost:3000/health.
 
 ## Vérifications
+    npm run check
+    npm test
 
-```bash
-npm run check
-npm test
-```
-
-GitHub Actions exécute ces deux commandes lors des push sur `main` et des pull requests vers `main`.
+GitHub Actions exécute ces deux commandes lors des push sur main et des pull requests vers main.
 
 ## Principes
-
 - Le serveur valide les actions, résultats, monnaies et achats.
 - Aucun secret, mot de passe ou clé privée dans Git.
 - Une fonctionnalité n'est terminée qu'après vérification et tests.
