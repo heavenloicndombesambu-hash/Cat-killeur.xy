@@ -134,3 +134,44 @@ ON CONFLICT (id) DO UPDATE SET
   name=EXCLUDED.name, rarity=EXCLUDED.rarity,
   price_cataris=EXCLUDED.price_cataris, description=EXCLUDED.description,
   is_available=TRUE;
+
+
+-- Salons, parties et événements : sauvegarde serveur PostgreSQL.
+CREATE TABLE IF NOT EXISTS game_rooms (
+  code CHAR(6) PRIMARY KEY,
+  state JSONB NOT NULL,
+  status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','playing','finished')),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at TIMESTAMPTZ NOT NULL DEFAULT now() + interval '24 hours'
+);
+CREATE INDEX IF NOT EXISTS game_rooms_status_updated_idx ON game_rooms(status,updated_at DESC);
+CREATE TABLE IF NOT EXISTS game_sessions (
+  id UUID PRIMARY KEY,
+  room_code CHAR(6) NOT NULL REFERENCES game_rooms(code) ON DELETE CASCADE,
+  state JSONB NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('playing','finished')),
+  winner TEXT CHECK (winner IN ('good','evil') OR winner IS NULL),
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS game_sessions_room_idx ON game_sessions(room_code,started_at DESC);
+CREATE TABLE IF NOT EXISTS game_events (
+  id UUID PRIMARY KEY,
+  game_id UUID NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE,
+  event_type TEXT NOT NULL,
+  payload JSONB NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS game_events_game_created_idx ON game_events(game_id,created_at);
+CREATE TABLE IF NOT EXISTS match_history (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  game_id UUID NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE,
+  account_id UUID REFERENCES accounts(id) ON DELETE SET NULL,
+  player_name TEXT NOT NULL,
+  role_name TEXT NOT NULL,
+  team TEXT NOT NULL CHECK (team IN ('good','evil','neutral')),
+  won BOOLEAN NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS match_history_account_created_idx ON match_history(account_id,created_at DESC);
