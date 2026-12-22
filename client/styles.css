@@ -56,3 +56,14 @@
 .skin-price{margin:12px 0;font-size:12px;font-weight:900;color:#f2d88a}
 .skin-card button{width:100%;font-size:9px;opacity:.72;cursor:not-allowed}
 @media(max-width:620px){.shop-toolbar{grid-template-columns:1fr 1fr}.shop-toolbar label{align-self:end}.shop-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.skin-art{height:100px}.skin-art span{font-size:44px}.skin-copy{padding:9px}.skin-copy h3{font-size:12px}.skin-copy p{font-size:9px}.skin-price{font-size:10px}}
+
+
+/* Interface communauté et demandes d'amis. */
+.friends-columns{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.friend-list{display:grid;gap:8px;margin-top:12px}
+.friend-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:10px;border:1px solid #46635e;border-radius:9px;background:#1a3331}
+.friend-row strong{flex:1;min-width:80px;font-size:12px}
+.friend-avatar{width:32px;height:32px;display:grid;place-items:center;border-radius:9px;background:#315b55;font-size:18px}
+.friend-state{color:var(--mint2);font-size:9px;font-weight:900;letter-spacing:.08em}
+.friend-row .action-button{padding:9px 10px;font-size:9px}
+@media(max-width:620px){.friends-columns{grid-template-columns:1fr}.friend-row{gap:7px}.friend-row .action-button{padding:8px;font-size:8px}}
