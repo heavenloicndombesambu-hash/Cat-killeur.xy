@@ -1,0 +1,14 @@
+{
+  "name": "cat-killeur",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Base technique de CAT KILLEUR, jeu multijoueur original de CAT AND COW.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "check": "node --check server/index.js"
+  }
+}
