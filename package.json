@@ -4,10 +4,15 @@
   "private": true,
   "description": "Base technique de CAT KILLEUR, jeu multijoueur original de CAT AND COW.",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server/index.js",
     "check": "node --check server/index.js && node --check client/app.js && node --check tests/server.test.js",
     "test": "node --test"
+  },
+  "dependencies": {
+    "pg": "^8.16.3"
   }
 }
