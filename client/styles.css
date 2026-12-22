@@ -100,3 +100,38 @@
 /* Modération du salon par son hôte. */
 .kick-button{display:block;width:100%;margin-top:8px;padding:7px 9px;border:1px solid rgba(255,132,132,.35);border-radius:8px;background:rgba(112,35,45,.22);color:#ffc1c1;font:800 9px inherit;letter-spacing:.08em;cursor:pointer}
 .kick-button:active{transform:translateY(1px)}
+
+
+/* Animations de l'interface CAT KILLEUR. */
+.view{animation:ck-view-in .34s cubic-bezier(.2,.7,.2,1) both}
+.view>*{animation:ck-card-in .42s ease both}
+.view>*:nth-child(2){animation-delay:.06s}
+.view>*:nth-child(3){animation-delay:.1s}
+button,.action-card,.welcome-card,.skin-card{transition:transform .18s ease,border-color .18s ease,background-color .18s ease,box-shadow .18s ease,opacity .18s ease}
+button:not(:disabled):active{transform:translateY(2px) scale(.985)}
+button:disabled{opacity:.48;cursor:not-allowed}
+.feature-art .cat-mascot{animation:ck-cat-float 3.2s ease-in-out infinite}
+.feature-art .cow-mascot{animation:ck-cow-float 3.8s ease-in-out infinite}
+.feature-art .spark{animation:ck-spark 2.4s ease-in-out infinite}
+.feature-art .s2{animation-delay:.8s}
+.auth-welcome{max-width:900px;margin:0 auto;padding:clamp(18px,4vw,36px);border:1px solid #54766d;border-radius:18px;background:radial-gradient(ellipse at 50% 0,rgba(40,223,193,.13),transparent 48%),linear-gradient(145deg,#203b39,#142928);box-shadow:0 16px 42px #0003}
+.auth-mascots{height:92px;display:flex;align-items:center;justify-content:center;gap:26px;position:relative}
+.auth-mascots span{display:inline-block;font-size:58px;filter:drop-shadow(0 9px 8px #0006)}
+.auth-cat{animation:ck-cat-float 2.8s ease-in-out infinite}
+.auth-cow{animation:ck-cow-float 3.3s ease-in-out infinite}
+.auth-star{position:absolute!important;margin-left:175px;margin-top:-40px;color:var(--mint);font-size:25px!important;animation:ck-spark 1.8s ease-in-out infinite}
+.auth-welcome>h2{text-align:center;margin:10px 0;font-size:clamp(24px,4vw,36px)}
+.auth-welcome>p:not(.notice-box){max-width:590px;margin:0 auto 20px;text-align:center;color:#b1c8c0;font-size:12px;line-height:1.7}
+.auth-welcome>.card-kicker{display:block;text-align:center}
+.auth-columns{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-top:22px}
+.auth-form{display:grid;gap:13px;padding:17px;border:1px solid #4c7069;border-radius:12px;background:#102625}
+.auth-form h3{margin:0 0 3px;font-size:15px}
+.auth-form .action-button{width:100%;margin-top:5px}
+.auth-note{margin-top:15px}
+@keyframes ck-view-in{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@keyframes ck-card-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes ck-cat-float{0%,100%{transform:translate(-28px,-24px) rotate(-12deg)}50%{transform:translate(-28px,-34px) rotate(-7deg)}}
+@keyframes ck-cow-float{0%,100%{transform:translate(48px,49px) rotate(9deg)}50%{transform:translate(48px,39px) rotate(4deg)}}
+@keyframes ck-spark{0%,100%{opacity:.45;transform:scale(.8) rotate(0)}50%{opacity:1;transform:scale(1.2) rotate(18deg)}}
+@media(max-width:620px){.auth-columns{grid-template-columns:1fr}.auth-welcome{padding:17px}.auth-mascots{height:76px}.auth-mascots span{font-size:48px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
