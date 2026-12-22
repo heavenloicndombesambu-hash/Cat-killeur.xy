@@ -61,3 +61,17 @@ Le passe affiche une progression sauvegardée dans `battle_pass_progress`, mais 
 - **Tests ajoutés** : refus d'un jeton absent ou incorrect et vérification que le hachage n'est pas exposé dans les données publiques.
 - **À valider** : exécution GitHub Actions du commit de maintenance.
 - **Toujours à faire** : les salons restent en mémoire et disparaissent au redémarrage ; aucune partie en temps réel, IA de bots, attribution de rôles ou tâches synchronisées n'est encore activée. La persistance des matchs nécessite les tables PostgreSQL et les transactions de partie.
+
+
+## Moteur de partie — 22 décembre 2026
+
+- **Créé** : moteur serveur isolé avec attribution secrète des équipes et rôles, distribution de tâches, conditions de victoire par tâches et par élimination, vote et rôle du Juge.
+- **Créé** : endpoints protégés par jeton pour démarrer, consulter, déplacer, accomplir une tâche, saboter, réparer, signaler et voter.
+- **Créé** : première boucle de bots avec déplacements, tâches et actions automatiques ; cette IA reste basique et ne simule pas encore une déduction sociale crédible.
+- **Créé** : diffusion des mises à jour via Server-Sent Events, affichage de partie et commandes de déplacement dans le client.
+- **Créé** : tables PostgreSQL de salons, parties, événements et historique ; restauration des salons/parties actives au démarrage.
+- **Créé** : restauration de session dans le navigateur après rechargement.
+- **Tests ajoutés** : tests unitaires du moteur de partie (rôles, tâches, déplacements, sabotage, réunion et bots).
+- **À valider** : GitHub Actions pour la syntaxe et les tests.
+- **Bloquant pour la persistance réelle** : configurer DATABASE_URL et appliquer database/schema.sql sur une base PostgreSQL. Sans cette base, les salons restent temporaires et le lancement d'une partie est refusé.
+- **À faire ensuite** : pouvoirs individuels de tous les rôles selon les fiches validées, déplacements fluides continus, IA stratégique, synchronisation des positions plus fine, historique lié aux comptes, récompenses/XP de fin de match et tests multi-clients en conditions réelles.
