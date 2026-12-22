@@ -1,77 +1,27 @@
 import { createServer } from "node:http";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const CLIENT_DIR = path.join(ROOT, "client");
-const PORT = Number.parseInt(process.env.PORT ?? "3000", 10);
-
-const CONTENT_TYPES = new Map([
-  [".html", "text/html; charset=utf-8"],
-  [".css", "text/css; charset=utf-8"],
-  [".js", "text/javascript; charset=utf-8"],
-  [".json", "application/json; charset=utf-8"],
-  [".svg", "image/svg+xml"]
-]);
-
-function sendJson(response, status, data) {
-  response.writeHead(status, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff"
-  });
-  response.end(JSON.stringify(data));
-}
-
-async function serveClient(pathname, response) {
-  const requestedPath = pathname === "/" ? "/index.html" : pathname;
-  const filePath = path.resolve(CLIENT_DIR, "." + requestedPath);
-
-  if (!filePath.startsWith(CLIENT_DIR + path.sep) && filePath !== path.join(CLIENT_DIR, "index.html")) {
-    sendJson(response, 403, { error: "Accès refusé." });
-    return;
-  }
-
-  try {
-    const content = await readFile(filePath);
-    const extension = path.extname(filePath).toLowerCase();
-    response.writeHead(200, {
-      "Content-Type": CONTENT_TYPES.get(extension) ?? "application/octet-stream",
-      "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "strict-origin-when-cross-origin"
-    });
-    response.end(content);
-  } catch (error) {
-    if (error?.code === "ENOENT" || error?.code === "EISDIR") {
-      sendJson(response, 404, { error: "Fichier introuvable." });
-      return;
-    }
-    sendJson(response, 500, { error: "Erreur interne du serveur." });
-  }
-}
-
-const server = createServer(async (request, response) => {
-  const url = new URL(request.url ?? "/", "http://localhost");
-
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    sendJson(response, 405, { error: "Méthode non autorisée." });
-    return;
-  }
-
-  if (url.pathname === "/health") {
-    sendJson(response, 200, {
-      status: "ok",
-      project: "CAT KILLEUR",
-      stage: "base-technique",
-      gameplayReady: false
-    });
-    return;
-  }
-
-  await serveClient(decodeURIComponent(url.pathname), response);
-});
-
-server.listen(PORT, "0.0.0.0", () => {
-  console.log(`CAT KILLEUR — serveur disponible sur le port ${PORT}`);
-});
+const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
+const CLIENT_DIR=path.join(ROOT,"client");
+const PORT=Number.parseInt(process.env.PORT??"3000",10);
+const MAX_BODY_BYTES=8*1024;
+const rooms=new Map();
+const CONTENT_TYPES=new Map([[".html","text/html; charset=utf-8"],[".css","text/css; charset=utf-8"],[".js","text/javascript; charset=utf-8"],[".json","application/json; charset=utf-8"],[".svg","image/svg+xml"]]);
+function sendJson(res,status,data){res.writeHead(status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(data));}
+function readJson(req){return new Promise((resolve,reject)=>{let body="",size=0;req.setEncoding("utf8");req.on("data",chunk=>{size+=Buffer.byteLength(chunk);if(size>MAX_BODY_BYTES){reject(Object.assign(new Error("Requête trop volumineuse."),{status:413}));req.destroy();return;}body+=chunk;});req.on("end",()=>{if(!body)return resolve({});try{const value=JSON.parse(body);if(!value||Array.isArray(value)||typeof value!=="object")throw new Error();resolve(value);}catch{reject(Object.assign(new Error("Corps JSON invalide."),{status:400}));}});req.on("error",reject);});}
+function cleanNickname(value){return typeof value==="string"?value.trim().replace(/\s+/g," ").slice(0,18):"";}
+function publicRoom(room){return{code:room.code,map:room.map,maxPlayers:room.maxPlayers,playerCount:room.players.length,visibility:room.visibility,status:room.status,players:room.players.map(player=>({id:player.id,nickname:player.nickname,isHost:player.isHost}))};}
+function makeRoomCode(){const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";let code;do{const bytes=randomBytes(6);code=Array.from(bytes,byte=>alphabet[byte%alphabet.length]).join("");}while(rooms.has(code));return code;}
+async function serveClient(pathname,res){const requestedPath=pathname==="/"?"/index.html":pathname;const filePath=path.resolve(CLIENT_DIR,"."+requestedPath);if(!filePath.startsWith(CLIENT_DIR+path.sep)&&filePath!==path.join(CLIENT_DIR,"index.html")){sendJson(res,403,{error:"Accès refusé."});return;}try{const content=await readFile(filePath);const extension=path.extname(filePath).toLowerCase();res.writeHead(200,{"Content-Type":CONTENT_TYPES.get(extension)??"application/octet-stream","X-Content-Type-Options":"nosniff","Referrer-Policy":"strict-origin-when-cross-origin"});res.end(content);}catch(error){if(error?.code==="ENOENT"||error?.code==="EISDIR"){sendJson(res,404,{error:"Fichier introuvable."});return;}sendJson(res,500,{error:"Erreur interne du serveur."});}}
+async function handleApi(req,res,url){
+if(url.pathname==="/api/rooms"&&req.method==="GET"){const available=[...rooms.values()].filter(room=>room.visibility==="public"&&room.status==="waiting"&&room.players.length<room.maxPlayers).map(publicRoom);sendJson(res,200,{rooms:available});return true;}
+if(url.pathname==="/api/rooms"&&req.method==="POST"){const body=await readJson(req);const nickname=cleanNickname(body.nickname);const maxPlayers=Number(body.maxPlayers);const map=typeof body.map==="string"?body.map:"";const visibility=body.visibility==="private"?"private":"public";const allowedMaps=new Set(["École abandonnée","Hôtel cinq étoiles","Monde sous-marin"]);if(!nickname){sendJson(res,400,{error:"Choisis un pseudo de 1 à 18 caractères."});return true;}if(!Number.isInteger(maxPlayers)||maxPlayers<4||maxPlayers>20){sendJson(res,400,{error:"La capacité doit être comprise entre 4 et 20 joueurs."});return true;}if(!allowedMaps.has(map)){sendJson(res,400,{error:"Carte non reconnue."});return true;}const player={id:randomUUID(),nickname,isHost:true};const room={code:makeRoomCode(),map,maxPlayers,visibility,status:"waiting",players:[player],createdAt:Date.now()};rooms.set(room.code,room);sendJson(res,201,{room:publicRoom(room),playerId:player.id});return true;}
+const joinMatch=url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/join$/);
+if(joinMatch&&req.method==="POST"){const room=rooms.get(joinMatch[1]);if(!room){sendJson(res,404,{error:"Ce salon n'existe pas."});return true;}if(room.status!=="waiting"||room.players.length>=room.maxPlayers){sendJson(res,409,{error:"Ce salon est complet ou fermé."});return true;}const body=await readJson(req);const nickname=cleanNickname(body.nickname);if(!nickname){sendJson(res,400,{error:"Choisis un pseudo de 1 à 18 caractères."});return true;}const player={id:randomUUID(),nickname,isHost:false};room.players.push(player);sendJson(res,200,{room:publicRoom(room),playerId:player.id});return true;}
+const roomMatch=url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})$/);
+if(roomMatch&&req.method==="GET"){const room=rooms.get(roomMatch[1]);if(!room)sendJson(res,404,{error:"Ce salon n'existe pas."});else sendJson(res,200,{room:publicRoom(room)});return true;}
+if(url.pathname.startsWith("/api/")){sendJson(res,404,{error:"Route API introuvable."});return true;}return false;}
+const server=createServer(async(req,res)=>{let url;try{url=new URL(req.url??"/","http://localhost");}catch{sendJson(res,400,{error:"Adresse invalide."});return;}try{if(url.pathname==="/health"&&req.method==="GET"){sendJson(res,200,{status:"ok",project:"CAT KILLEUR",stage:"premiers-salons",gameplayReady:false});return;}if(await handleApi(req,res,url))return;if(req.method!=="GET"&&req.method!=="HEAD"){sendJson(res,405,{error:"Méthode non autorisée."});return;}await serveClient(decodeURIComponent(url.pathname),res);}catch(error){if(!res.headersSent)sendJson(res,error.status??500,{error:error.status?error.message:"Erreur interne du serveur."});}});
+server.listen(PORT,"0.0.0.0",()=>console.log("CAT KILLEUR — serveur disponible sur le port "+PORT));
