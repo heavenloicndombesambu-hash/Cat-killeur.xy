@@ -37,12 +37,12 @@ Ce catalogue contient les décisions du créateur. Les prix sont en Cataris. Les
 
 ## Récapitulatif des décisions
 
-- Acceptés : 17 skins.
+- Acceptés : 22 skins.
 - Refusés : 8 skins.
-- Tous les skins acceptés ont un prix défini ; le Dragon de jade (n° 3) est gratuit.
+- Les 22 skins acceptés ont un prix défini ; le Dragon de jade (n° 3) est gratuit.
 - Le Samouraï écarlate (n° 5) est le seul skin à 1 000 000 Cataris.
 - Le Dragon de jade (n° 3) est gratuit.
-- Prix des skins acceptés : pensés pour rester accessibles aux nouveaux joueurs, à l'exception des prix élevés explicitement demandés pour les n° 4 et 5.
+- Prix pensés pour les nouveaux joueurs, avec les montants particuliers demandés pour les n° 4, 5, 6 et 29.
 
 ## Présentation boutique souhaitée
 
