@@ -75,3 +75,15 @@ Le passe affiche une progression sauvegardée dans `battle_pass_progress`, mais 
 - **À valider** : GitHub Actions pour la syntaxe et les tests.
 - **Bloquant pour la persistance réelle** : configurer DATABASE_URL et appliquer database/schema.sql sur une base PostgreSQL. Sans cette base, les salons restent temporaires et le lancement d'une partie est refusé.
 - **À faire ensuite** : pouvoirs individuels de tous les rôles selon les fiches validées, déplacements fluides continus, IA stratégique, synchronisation des positions plus fine, historique lié aux comptes, récompenses/XP de fin de match et tests multi-clients en conditions réelles.
+
+
+## Accès au jeu et animations d'interface — 22 décembre 2026
+
+- **Créé** : écran d'accueil du compte affiché avant le menu du jeu.
+- **Créé** : connexion et création de compte proposées dès l'arrivée sur le site.
+- **Créé** : le client bloque l'accès aux menus de jeu tant qu'aucune session de compte n'est active.
+- **Créé** : le serveur refuse également la création et la rejoindre d'un salon sans compte authentifié.
+- **Créé** : premières animations d'interface (apparition des vues et cartes, mascottes flottantes, étoiles animées, transitions des boutons), avec prise en compte de la préférence de réduction des animations.
+- **À faire / bloquant** : les comptes ne peuvent réellement fonctionner qu'après configuration de PostgreSQL et application de `database/schema.sql`. Sans `DATABASE_URL`, l'écran de compte s'affiche mais les inscriptions et connexions sont refusées par le serveur.
+- **À faire** : animations de gameplay complètes (marche image par image, jetpacks, actions de rôle, sabotage, tâches, réunions, effets de carte et cinématiques). Les animations d'interface ajoutées ne signifient pas que ces animations de gameplay sont terminées.
+- **À valider** : tests automatiques et vérification sur iPhone après déploiement.
