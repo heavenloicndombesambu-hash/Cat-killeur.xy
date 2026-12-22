@@ -16,6 +16,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Installer les dépendances
+        run: npm install
       - name: Vérifier la syntaxe
         run: npm run check
       - name: Tester le serveur HTTP
