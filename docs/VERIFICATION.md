@@ -40,3 +40,13 @@ Le passe affiche une progression sauvegardée dans `battle_pass_progress`, mais 
 - **Test automatisé ajouté** : activation, mise à jour et refus d'un identifiant de joueur inconnu.
 - **À valider** : résultat GitHub Actions en attente ; test manuel avec plusieurs navigateurs requis.
 - **À faire** : lancement de partie. Le bouton « prêt » ne démarre volontairement pas une partie tant que les rôles, la synchronisation temps réel et les règles serveur ne sont pas implémentés.
+
+
+## Salons — retrait d'un joueur par l'hôte
+
+- **Créé** : l'hôte peut retirer un joueur humain ou un bot depuis la liste des joueurs.
+- **Créé** : le serveur refuse cette action si elle vient d'un joueur non-hôte.
+- **Créé** : l'hôte ne peut pas se retirer lui-même avec cette action.
+- **Créé** : contrôle « RETIRER » affiché uniquement à l'hôte dans l'interface.
+- **Test automatisé ajouté** : refus d'un non-hôte, retrait par l'hôte et protection contre l'auto-retrait.
+- **À valider** : exécution GitHub Actions et test manuel multi-joueurs.
