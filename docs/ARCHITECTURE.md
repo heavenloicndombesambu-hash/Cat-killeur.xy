@@ -10,9 +10,10 @@ Construire un jeu de déduction sociale multijoueur original, avec un client web
 - Route GET /health.
 - API de salons : lister les salons publics, créer un salon, consulter un salon et rejoindre avec un code.
 - Validation serveur du pseudo, de la carte et de la capacité (4 à 20 joueurs).
+- Bots de salon : quantité choisie par l’hôte et difficulté (facile, normal, difficile, impossible, démon). Les bots occupent les places réservées dès la création ; leur IA de jeu reste à développer.
 - Tests automatisés couvrant le démarrage HTTP et le premier parcours de salon.
 
-**Limites actuelles :** les salons sont conservés en mémoire et disparaissent au redémarrage du serveur. L'actualisation du salon est manuelle. Il n'y a pas encore de WebSocket/Socket.IO, de synchronisation automatique, de sortie individuelle du salon, de lancement de partie, de comptes, de base de données, de mouvement, de rôles ni de gameplay.
+**Limites actuelles :** les salons sont conservés en mémoire et disparaissent au redémarrage du serveur. L'actualisation du salon est manuelle. Il n'y a pas encore de WebSocket/Socket.IO, de synchronisation automatique, de sortie individuelle du salon, de lancement de partie, de comptes, de base de données, de mouvement, de rôles ni de gameplay. Les bots existent dans les salons, mais ne se déplacent pas encore et ne prennent pas de décisions.
 
 ## Architecture cible
 client/
