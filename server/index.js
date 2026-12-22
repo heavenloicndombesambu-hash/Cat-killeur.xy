@@ -30,13 +30,14 @@ const PASS_SEASONS=[
  {id:12,name:"Royaume de glace",start:[10,26],end:[11,24]}
 ];
 function passSeasonAt(date=new Date()){
- const month=date.getMonth()+1,day=date.getDate();
+ const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Paris",month:"2-digit",day:"2-digit",year:"numeric"}).formatToParts(date);
+ const month=Number(parts.find(part=>part.type==="month").value),day=Number(parts.find(part=>part.type==="day").value),year=Number(parts.find(part=>part.type==="year").value);
  const key=month*100+day;
  if(key>=1125&&key<=1127)return {event:true,id:"convergence-"+date.getFullYear(),name:"Convergence CAT AND COW",cycleYear:date.getFullYear()};
  let season;
  for(const item of PASS_SEASONS){const start=item.start[0]*100+item.start[1],end=item.end[0]*100+item.end[1];if(start<=end?key>=start&&key<=end:key>=start||key<=end){season=item;break;}}
  if(!season)season=PASS_SEASONS[11];
- const cycleYear=(month===11&&day>=28)||month===12?date.getFullYear():date.getFullYear()-1;
+ const cycleYear=(month===11&&day>=28)||month===12?year:year-1;
  return {event:false,id:cycleYear+"-s"+season.id,name:season.name,number:season.id,cycleYear};
 }
 const PASS_XP_PER_LEVEL=500;
