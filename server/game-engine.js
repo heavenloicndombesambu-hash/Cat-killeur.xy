@@ -1,0 +1,142 @@
+// Moteur autoritaire de partie CAT KILLEUR. Les décisions importantes sont validées par le serveur.
+import { randomUUID } from "node:crypto";
+
+export const ROLE_CATALOG = Object.freeze({
+  good:["Équipier","Détective","Médecin","Ingénieur","Juge","Shérif","Scientifique","Protecteur","Infirmier"],
+  evil:["Tueur classique","Métamorphe","Ninja","Sniper","Hologramme"],
+  neutral:["Dodo","Pélican","Mentaliste","Death Note","Voleur"]
+});
+const TASKS = Object.freeze([
+  {id:"classer-livres",name:"Classer les livres",room:"Bibliothèque",reward:1},
+  {id:"reparer-lumiere",name:"Réparer la lumière",room:"Couloir",reward:1},
+  {id:"ranger-cantine",name:"Ranger la cantine",room:"Cantine",reward:1},
+  {id:"arroser-plantes",name:"Arroser les plantes",room:"Cour",reward:1},
+  {id:"nettoyer-aquarium",name:"Nettoyer l'aquarium",room:"Salle humide",reward:1},
+  {id:"trier-cahiers",name:"Trier les cahiers",room:"Salle 1",reward:1},
+  {id:"reparer-horloge",name:"Régler l'horloge",room:"Salle 2",reward:1},
+  {id:"ranger-cartons",name:"Ranger les cartons",room:"Réserve",reward:1}
+]);
+const EVIL_BY_COUNT = [[6,1],[10,2],[15,3],[20,4]];
+const now = () => Date.now();
+const pick = values => values[Math.floor(Math.random()*values.length)];
+const shuffle = values => [...values].sort(()=>Math.random()-.5);
+
+export function createGame(room) {
+  if (!room || room.players.length < 4) throw new Error("Il faut au moins 4 joueurs pour commencer.");
+  if (room.players.some(p=>!p.ready && !p.isBot)) throw new Error("Tous les joueurs humains doivent être prêts.");
+  const humans=room.players.filter(p=>!p.isBot);
+  const playerCount=room.players.length;
+  const evilCount=EVIL_BY_COUNT.find(([limit])=>playerCount<=limit)?.[1]??4;
+  const neutralCount=playerCount>=8?Math.min(1,Math.floor((playerCount-6)/5)):0;
+  const shuffled=shuffle(room.players);
+  const evil=shuffled.slice(0,evilCount);
+  const neutral=shuffled.slice(evilCount,evilCount+neutralCount);
+  const good=shuffled.slice(evilCount+neutralCount);
+  const roleFor=(player,team)=> {
+    if(team==="evil") return pick(ROLE_CATALOG.evil);
+    if(team==="neutral") return pick(ROLE_CATALOG.neutral);
+    return pick(ROLE_CATALOG.good);
+  };
+  const roles={};
+  for(const p of evil)roles[p.id]={role:roleFor(p,"evil"),team:"evil"};
+  for(const p of neutral)roles[p.id]={role:roleFor(p,"neutral"),team:"neutral"};
+  for(const p of good)roles[p.id]={role:roleFor(p,"good"),team:"good"};
+  // Les rôles à conditions sont attribués seulement si leurs conditions sont remplies.
+  const realHumans=humans.length;
+  for(const p of room.players){if(roles[p.id].role==="Mentaliste"&&realHumans<=5)roles[p.id]={role:"Équipier",team:"good"};}
+  const taskCount=6;
+  const assignments={};
+  for(const p of good){assignments[p.id]=shuffle(TASKS).slice(0,taskCount).map(t=>({...t,completed:false}));}
+  return {
+    id:randomUUID(),roomCode:room.code,map:room.map,status:"playing",startedAt:now(),
+    players:room.players.map(p=>({id:p.id,nickname:p.nickname,isBot:!!p.isBot,alive:true,x:Math.round(100+Math.random()*800),y:Math.round(100+Math.random()*500),lastActionAt:now()})),
+    roles, tasks:assignments, taskProgress:0, totalTasks:good.length*taskCount,
+    bodies:[], meeting:null, sabotage:null, events:[], winner:null, turn:0
+  };
+}
+export function publicGame(game,viewerId) {
+  const viewerRole=game.roles[viewerId];
+  return {
+    id:game.id,roomCode:game.roomCode,map:game.map,status:game.status,
+    players:game.players.map(p=>({id:p.id,nickname:p.nickname,isBot:p.isBot,alive:p.alive,x:p.x,y:p.y})),
+    yourRole:viewerRole?{...viewerRole}:null,
+    yourTasks:game.tasks[viewerId]||[],taskProgress:game.taskProgress,totalTasks:game.totalTasks,
+    bodies:game.bodies.map(b=>({id:b.id,reported:b.reported})),
+    meeting:game.meeting?{id:game.meeting.id,endsAt:game.meeting.endsAt,submitted:Object.keys(game.meeting.votes).length}:null,
+    sabotage:game.sabotage?{type:game.sabotage.type,endsAt:game.sabotage.endsAt,repaired:game.sabotage.repaired}:null,
+    winner:game.winner
+  };
+}
+function alive(game,id){return game.players.find(p=>p.id===id&&p.alive);}
+function event(game,type,data={}){game.events.push({id:randomUUID(),type,at:now(),...data});if(game.events.length>80)game.events.shift();}
+export function movePlayer(game,playerId,x,y){
+  const player=alive(game,playerId);if(game.status!=="playing"||!player)throw new Error("Déplacement impossible.");
+  if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>1000||y<0||y>700)throw new Error("Position invalide.");
+  if(Math.hypot(x-player.x,y-player.y)>115)throw new Error("Déplacement trop rapide.");
+  player.x=x;player.y=y;player.lastActionAt=now();event(game,"move",{playerId,x,y});return player;
+}
+export function completeTask(game,playerId,taskId){
+  const player=alive(game,playerId);const role=game.roles[playerId];
+  if(game.status!=="playing"||!player||role?.team!=="good")throw new Error("Seuls les joueurs de l'équipe des gentils peuvent accomplir les tâches.");
+  const task=game.tasks[playerId]?.find(t=>t.id===taskId);if(!task)throw new Error("Tâche introuvable.");
+  if(task.completed)throw new Error("Cette tâche est déjà terminée.");
+  task.completed=true;game.taskProgress++;event(game,"task",{playerId,taskId});
+  if(game.taskProgress>=game.totalTasks){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}
+  return {task,taskProgress:game.taskProgress,totalTasks:game.totalTasks};
+}
+export function startSabotage(game,playerId,type){
+  const player=alive(game,playerId);if(game.status!=="playing"||game.sabotage||game.roles[playerId]?.team!=="evil")throw new Error("Sabotage indisponible.");
+  if(!["cantine","electricite"].includes(type))throw new Error("Sabotage inconnu.");
+  game.sabotage={type,startedAt:now(),endsAt:now()+90000,repaired:false};event(game,"sabotage",{type});
+  return game.sabotage;
+}
+export function repairSabotage(game,playerId){
+  if(game.status!=="playing"||!alive(game,playerId)||game.roles[playerId]?.team==="evil"||!game.sabotage)throw new Error("Aucun sabotage à réparer.");
+  game.sabotage.repaired=true;game.sabotage=null;event(game,"sabotage-repaired",{playerId});return true;
+}
+export function reportBody(game,playerId,bodyId){
+  if(game.status!=="playing"||!alive(game,playerId))throw new Error("Signalement impossible.");
+  const body=game.bodies.find(b=>b.id===bodyId&&!b.reported);if(!body)throw new Error("Signalement introuvable.");
+  body.reported=true;game.meeting={id:randomUUID(),startedAt:now(),endsAt:now()+45000,votes:{},skip:[]};event(game,"meeting",{bodyId});return game.meeting;
+}
+export function vote(game,playerId,targetId){
+  const player=alive(game,playerId);if(!player||!game.meeting||now()>game.meeting.endsAt)throw new Error("Vote indisponible.");
+  const target=targetId==="skip"?"skip":game.players.find(p=>p.id===targetId&&p.alive)?.id;if(!target)throw new Error("Cible de vote invalide.");
+  if(game.meeting.votes[playerId])throw new Error("Tu as déjà voté.");
+  const weight=game.roles[playerId]?.role==="Juge"&&game.meeting.judgeUsed!==playerId?2:1;
+  game.meeting.votes[playerId]={target,weight};event(game,"vote",{playerId,target,weight});
+  if(Object.keys(game.meeting.votes).length>=game.players.filter(p=>p.alive).length)resolveMeeting(game);
+  return game.meeting;
+}
+export function resolveMeeting(game){
+  if(!game.meeting)return null;
+  const totals={};for(const vote of Object.values(game.meeting.votes))totals[vote.target]=(totals[vote.target]||0)+vote.weight;
+  const sorted=Object.entries(totals).sort((a,b)=>b[1]-a[1]);
+  if(sorted.length&&(!sorted[1]||sorted[0][1]>sorted[1][1])&&sorted[0][0]!=="skip"){
+    const target=game.players.find(p=>p.id===sorted[0][0]);if(target)target.alive=false;
+  }
+  game.meeting=null;event(game,"meeting-result",{totals});
+  const alivePlayers=game.players.filter(p=>p.alive);
+  const evilAlive=alivePlayers.filter(p=>game.roles[p.id]?.team==="evil").length;
+  if(!evilAlive){game.status="finished";game.winner="good";}
+  else if(evilAlive>=alivePlayers.length-evilAlive){game.status="finished";game.winner="evil";}
+  return totals;
+}
+export function botTurn(game){
+  if(game.status!=="playing")return [];
+  const actions=[];
+  for(const bot of game.players.filter(p=>p.isBot&&p.alive)){
+    const role=game.roles[bot.id];const targets=game.players.filter(p=>p.alive&&p.id!==bot.id);
+    if(role?.team==="evil"&&targets.length>1&&Math.random()<0.18){
+      const target=pick(targets);target.alive=false;const body={id:randomUUID(),reported:false};game.bodies.push(body);actions.push({type:"elimination",botId:bot.id,bodyId:body.id});
+    }else if(role?.team==="good"){
+      const task=game.tasks[bot.id]?.find(t=>!t.completed);if(task){task.completed=true;game.taskProgress++;actions.push({type:"task",botId:bot.id,taskId:task.id});}
+    }
+    const dx=(Math.random()-.5)*60,dy=(Math.random()-.5)*60;bot.x=Math.max(0,Math.min(1000,bot.x+dx));bot.y=Math.max(0,Math.min(700,bot.y+dy));
+  }
+  if(game.sabotage&&now()>game.sabotage.endsAt){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil",reason:"sabotage"});}
+  if(game.status==="playing"&&game.taskProgress>=game.totalTasks){game.status="finished";game.winner="good";}
+  const alivePlayers=game.players.filter(p=>p.alive),evilAlive=alivePlayers.filter(p=>game.roles[p.id]?.team==="evil").length;
+  if(game.status==="playing"&&(!evilAlive||evilAlive>=alivePlayers.length-evilAlive)){game.status="finished";game.winner=evilAlive?"evil":"good";}
+  game.turn++;event(game,"bot-turn",{actions});return actions;
+}
