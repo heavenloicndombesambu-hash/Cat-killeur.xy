@@ -14,8 +14,34 @@ async function passwordHash(password){const salt=randomBytes(16);const derived=a
 async function verifyPassword(password,encoded){try{const [scheme,saltHex,keyHex]=encoded.split("$");if(scheme!=="scrypt")return false;const expected=Buffer.from(keyHex,"hex");const actual=Buffer.from(await scrypt(password,Buffer.from(saltHex,"hex"),expected.length));return expected.length===actual.length&&timingSafeEqual(expected,actual);}catch{return false;}}
 function normalizedUsername(value){return value.normalize("NFKC").toLocaleLowerCase("fr");}
 async function requireAccount(req){if(!pool)return null;const token=cookieValue(req,SESSION_COOKIE);if(!token)return null;const result=await pool.query("SELECT a.id,a.username,a.is_banned,a.banned_until,p.cataris,p.xp,p.level FROM account_sessions s JOIN accounts a ON a.id=s.account_id JOIN player_profiles p ON p.account_id=a.id WHERE s.token_hash=$1 AND s.expires_at>now()",[sessionHash(token)]);if(!result.rowCount)return null;const account=result.rows[0];if(account.is_banned&&(!account.banned_until||new Date(account.banned_until)>new Date()))return null;return account;}
-async function accountApi(req,res,url){
-if(!url.pathname.startsWith("/api/account")&&!url.pathname.startsWith("/api/shop")&&!url.pathname.startsWith("/api/inventory")&&!url.pathname.startsWith("/api/friends"))return false;
+
+const PASS_SEASONS=[
+ {id:1,name:"Finale du Roi",start:[11,28],end:[12,29]},
+ {id:2,name:"Viking",start:[12,30],end:[1,29]},
+ {id:3,name:"Afrique",start:[1,30],end:[2,26]},
+ {id:4,name:"Italie",start:[2,27],end:[3,29]},
+ {id:5,name:"Jardin merveilleux",start:[3,30],end:[4,28]},
+ {id:6,name:"Royaume des océans",start:[4,29],end:[5,28]},
+ {id:7,name:"Festival d'été",start:[5,29],end:[6,27]},
+ {id:8,name:"Préhistoire",start:[6,28],end:[7,27]},
+ {id:9,name:"Cité cyber",start:[7,28],end:[8,26]},
+ {id:10,name:"Mystères d'Halloween",start:[8,27],end:[9,25]},
+ {id:11,name:"Récolte enchantée",start:[9,26],end:[10,25]},
+ {id:12,name:"Royaume de glace",start:[10,26],end:[11,24]}
+];
+function passSeasonAt(date=new Date()){
+ const month=date.getMonth()+1,day=date.getDate();
+ const key=month*100+day;
+ if(key>=1125&&key<=1127)return {event:true,id:"convergence-"+date.getFullYear(),name:"Convergence CAT AND COW",cycleYear:date.getFullYear()};
+ let season;
+ for(const item of PASS_SEASONS){const start=item.start[0]*100+item.start[1],end=item.end[0]*100+item.end[1];if(start<=end?key>=start&&key<=end:key>=start||key<=end){season=item;break;}}
+ if(!season)season=PASS_SEASONS[11];
+ const cycleYear=(month===11&&day>=28)||month===12?date.getFullYear():date.getFullYear()-1;
+ return {event:false,id:cycleYear+"-s"+season.id,name:season.name,number:season.id,cycleYear};
+}
+const PASS_XP_PER_LEVEL=500;
+\nasync function accountApi(req,res,url){
+if(!url.pathname.startsWith("/api/account")&&!url.pathname.startsWith("/api/shop")&&!url.pathname.startsWith("/api/inventory")&&!url.pathname.startsWith("/api/friends")&&!url.pathname.startsWith("/api/pass"))return false;
 if(!pool){sendJson(res,503,{error:"Les comptes persistants ne sont pas encore configurés : DATABASE_URL manque sur le serveur."});return true;}
 if(url.pathname==="/api/account/register"&&req.method==="POST"){const body=await readJson(req);const username=cleanNickname(body.username);const password=typeof body.password==="string"?body.password:"";if(username.length<3||username.length>18||!/^[\p{L}\p{N}_ -]+$/u.test(username)){sendJson(res,400,{error:"Pseudo : 3 à 18 caractères, lettres, chiffres, espaces, tirets ou _."});return true;}if(password.length<10||password.length>128){sendJson(res,400,{error:"Le mot de passe doit contenir entre 10 et 128 caractères."});return true;}const hash=await passwordHash(password);const client=await pool.connect();try{await client.query("BEGIN");const created=await client.query("INSERT INTO accounts(username,username_normalized,password_hash) VALUES($1,$2,$3) RETURNING id,username",[username,normalizedUsername(username),hash]);const account=created.rows[0];await client.query("INSERT INTO player_profiles(account_id) VALUES($1)",[account.id]);const token=randomBytes(32).toString("base64url");await client.query("INSERT INTO account_sessions(account_id,token_hash,expires_at) VALUES($1,$2,now()+interval '30 days')",[account.id,sessionHash(token)]);await client.query("COMMIT");setSessionCookie(res,token);sendJson(res,201,{account:{id:account.id,username:account.username,cataris:0,xp:0,level:1}});}catch(error){await client.query("ROLLBACK");if(error.code==="23505")sendJson(res,409,{error:"Ce pseudo est déjà utilisé."});else throw error;}finally{client.release();}return true;}
 if(url.pathname==="/api/account/login"&&req.method==="POST"){const body=await readJson(req);const username=cleanNickname(body.username);const password=typeof body.password==="string"?body.password:"";const result=await pool.query("SELECT id,username,password_hash,is_banned,banned_until FROM accounts WHERE username_normalized=$1",[normalizedUsername(username)]);if(!result.rowCount||!(await verifyPassword(password,result.rows[0].password_hash))){sendJson(res,401,{error:"Pseudo ou mot de passe incorrect."});return true;}const account=result.rows[0];if(account.is_banned&&(!account.banned_until||new Date(account.banned_until)>new Date())){sendJson(res,403,{error:"Ce compte est suspendu."});return true;}const token=randomBytes(32).toString("base64url");await pool.query("INSERT INTO account_sessions(account_id,token_hash,expires_at) VALUES($1,$2,now()+interval '30 days')",[account.id,sessionHash(token)]);await pool.query("UPDATE accounts SET last_login_at=now() WHERE id=$1",[account.id]);setSessionCookie(res,token);const profile=await pool.query("SELECT cataris,xp,level FROM player_profiles WHERE account_id=$1",[account.id]);sendJson(res,200,{account:{id:account.id,username:account.username,...profile.rows[0]}});return true;}
@@ -30,7 +56,19 @@ const friendAction=url.pathname.match(/^\/api\/friends\/([0-9a-f-]{36})$/i);
 if(friendAction&&req.method==="PATCH"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour gérer tes demandes."});return true;}const body=await readJson(req);if(!["accepted","rejected"].includes(body.status)){sendJson(res,400,{error:"Action de demande invalide."});return true;}const result=await pool.query("UPDATE friend_requests SET status=$1,updated_at=now() WHERE id=$2 AND receiver_id=$3 AND status='pending' RETURNING id,status",[body.status,friendAction[1],account.id]);if(!result.rowCount){sendJson(res,404,{error:"Demande introuvable ou déjà traitée."});return true;}sendJson(res,200,{request:result.rows[0]});return true;}
 
 
-if(url.pathname==="/api/shop/items"&&req.method==="GET"){const result=await pool.query("SELECT id,name,rarity,price_cataris,description FROM shop_items WHERE is_available=TRUE ORDER BY price_cataris ASC,name ASC");sendJson(res,200,{items:result.rows.map(item=>({...item,price_cataris:Number(item.price_cataris)}))});return true;}
+
+if(url.pathname==="/api/pass"&&req.method==="GET"){
+ const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour consulter ton passe."});return true;}
+ const season=passSeasonAt();if(season.event){sendJson(res,200,{season,active:false,message:"L'événement Convergence est en préparation.",progress:null});return true;}
+ await pool.query("INSERT INTO battle_pass_progress(account_id,season_id) VALUES($1,$2) ON CONFLICT(account_id,season_id) DO NOTHING",[account.id,season.id]);
+ const result=await pool.query("SELECT xp,level,premium_unlocked,claimed_free_levels,claimed_premium_levels FROM battle_pass_progress WHERE account_id=$1 AND season_id=$2",[account.id,season.id]);
+ const progress=result.rows[0],xp=Number(progress.xp),level=Math.min(27,Math.floor(xp/PASS_XP_PER_LEVEL)+1),xpInLevel=level===27?PASS_XP_PER_LEVEL:xp%PASS_XP_PER_LEVEL;
+ if(level!==progress.level)await pool.query("UPDATE battle_pass_progress SET level=$1,updated_at=now() WHERE account_id=$2 AND season_id=$3",[level,account.id,season.id]);
+ sendJson(res,200,{season,active:true,progress:{xp,level,xpInLevel,xpPerLevel:PASS_XP_PER_LEVEL,premiumUnlocked:progress.premium_unlocked,claimedFreeLevels:progress.claimed_free_levels,claimedPremiumLevels:progress.claimed_premium_levels},rewards:{free:[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27].map(level=>({level,label:level===5?"Lapin de combat":level===27?"Roi couronné":level%3===0?"Récompense Cataris":"Badge de saison"})),premium:[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27].map(level=>({level,label:level===27?"Couronne royale exclusive":level%3===0?"Skin saisonnier":"Accessoire cosmétique"}))}});
+ return true;
+}
+if(url.pathname==="/api/pass"&&req.method!=="GET"){sendJson(res,405,{error:"Méthode non autorisée."});return true;}
+\nif(url.pathname==="/api/shop/items"&&req.method==="GET"){const result=await pool.query("SELECT id,name,rarity,price_cataris,description FROM shop_items WHERE is_available=TRUE ORDER BY price_cataris ASC,name ASC");sendJson(res,200,{items:result.rows.map(item=>({...item,price_cataris:Number(item.price_cataris)}))});return true;}
 if(url.pathname==="/api/inventory"&&req.method==="GET"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour voir ton inventaire."});return true;}const result=await pool.query("SELECT i.id,i.name,i.rarity,i.description,v.acquired_at FROM player_inventory v JOIN shop_items i ON i.id=v.item_id WHERE v.account_id=$1 ORDER BY v.acquired_at DESC",[account.id]);sendJson(res,200,{items:result.rows});return true;}
 const purchaseMatch=url.pathname.match(/^\/api\/shop\/purchase\/([a-z0-9-]+)$/);
 if(purchaseMatch&&req.method==="POST"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour acheter un skin."});return true;}const client=await pool.connect();try{await client.query("BEGIN");const item=await client.query("SELECT id,name,price_cataris FROM shop_items WHERE id=$1 AND is_available=TRUE",[purchaseMatch[1]]);if(!item.rowCount){await client.query("ROLLBACK");sendJson(res,404,{error:"Skin introuvable."});return true;}const owned=await client.query("SELECT 1 FROM player_inventory WHERE account_id=$1 AND item_id=$2",[account.id,item.rows[0].id]);if(owned.rowCount){await client.query("ROLLBACK");sendJson(res,409,{error:"Tu possèdes déjà ce skin."});return true;}const profile=await client.query("SELECT cataris FROM player_profiles WHERE account_id=$1 FOR UPDATE",[account.id]);const price=Number(item.rows[0].price_cataris);if(Number(profile.rows[0].cataris)<price){await client.query("ROLLBACK");sendJson(res,400,{error:"Tu n'as pas assez de Cataris."});return true;}await client.query("UPDATE player_profiles SET cataris=cataris-$1,updated_at=now() WHERE account_id=$2",[price,account.id]);await client.query("INSERT INTO player_inventory(account_id,item_id,source) VALUES($1,$2,'purchase')",[account.id,item.rows[0].id]);if(price>0)await client.query("INSERT INTO currency_ledger(account_id,amount,reason,reference_id) VALUES($1,$2,'skin_purchase',$3)",[account.id,-price,item.rows[0].id]);const balance=await client.query("SELECT cataris FROM player_profiles WHERE account_id=$1",[account.id]);await client.query("COMMIT");sendJson(res,200,{purchased:item.rows[0].id,cataris:Number(balance.rows[0].cataris)});}catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}return true;}
