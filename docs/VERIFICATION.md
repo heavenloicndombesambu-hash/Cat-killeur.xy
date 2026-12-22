@@ -29,3 +29,14 @@ Ne jamais confondre « fichier créé » avec « fonctionnalité opérationnelle
 | Bots avec comportement de jeu | À faire | IA et logique de partie |
 
 Le passe affiche une progression sauvegardée dans `battle_pass_progress`, mais aucun XP n'est attribué par le client. Les récompenses affichées sont des aperçus de conception : elles ne sont pas encore réclamables et ne doivent pas être présentées comme déjà gagnées.
+
+
+## Salons — préparation des joueurs
+
+- **Créé** : chaque joueur humain peut activer ou retirer son statut « prêt ».
+- **Créé** : les bots sont indiqués prêts automatiquement.
+- **Créé** : le serveur conserve le statut et le renvoie avec les données du salon.
+- **Créé** : l'interface actualise aussi les changements de préparation des autres joueurs.
+- **Test automatisé ajouté** : activation, mise à jour et refus d'un identifiant de joueur inconnu.
+- **À valider** : résultat GitHub Actions en attente ; test manuel avec plusieurs navigateurs requis.
+- **À faire** : lancement de partie. Le bouton « prêt » ne démarre volontairement pas une partie tant que les rôles, la synchronisation temps réel et les règles serveur ne sont pas implémentés.
