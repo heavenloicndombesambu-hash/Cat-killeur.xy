@@ -106,3 +106,31 @@ CREATE TABLE IF NOT EXISTS account_sessions (
 );
 CREATE INDEX IF NOT EXISTS account_sessions_account_idx ON account_sessions(account_id);
 CREATE INDEX IF NOT EXISTS account_sessions_expiry_idx ON account_sessions(expires_at);
+
+INSERT INTO shop_items(id,name,rarity,price_cataris,description) VALUES
+('roi-solaire','Roi solaire','Légendaire',20000,'Armure ivoire et or, cape rouge profond et couronne solaire.'),
+('gardien-abysses','Gardien des abysses','Épique',15000,'Combinaison bleu nuit, hublot lumineux et bulles.'),
+('dragon-jade','Dragon de jade','Légendaire',0,'Écailles vert jade, cornes sculptées et fumée légère.'),
+('astronaute-nebuleuse','Astronaute nébuleuse','Épique',700000,'Combinaison violette et visière étoilée.'),
+('samourai-ecarlate','Samouraï écarlate','Légendaire',1000000,'Armure rouge sombre et ruban animé.'),
+('sorcier-lucioles','Sorcier des lucioles','Épique',207,'Cape bleu pétrole, chapeau et lucioles.'),
+('chevalier-cristal','Chevalier de cristal','Légendaire',25000,'Plastron translucide et reflets cyan.'),
+('ninja-nocturne','Ninja nocturne','Épique',200,'Tenue anthracite et foulard violet.'),
+('botaniste-lunaire','Botaniste lunaire','Rare',500,'Salopette sauge et sac de graines.'),
+('dj-neon','DJ néon','Épique',3000,'Casque audio et veste rose électrique.'),
+('explorateur-jungle','Explorateur jungle','Rare',1200,'Chapeau, sac d''expédition et foulard vert.'),
+('prince-marees','Prince des marées','Épique',8000,'Cape turquoise et coquillage royal.'),
+('cyber-samourai','Cyber samouraï','Légendaire',60000,'Armure graphite et lignes magenta.'),
+('detective-vintage','Détective vintage','Rare',900,'Manteau noisette, casquette et loupe.'),
+('champion-etoiles','Champion des étoiles','Épique',5000,'Veste sportive bleue et médailles.'),
+('gardien-recoltes','Gardien des récoltes','Rare',700,'Cape automnale et couronne de glands.'),
+('alchimiste-dore','Alchimiste doré','Épique',12000,'Tablier brodé, fioles et gants dorés.'),
+('yeti-neiges','Yéti des neiges','Épique',4000,'Fourrure blanche stylisée et écharpe cyan.'),
+('gardien-temple','Gardien du temple','Légendaire',10000,'Tunique sable et ornements turquoise.'),
+('patissier-nuage','Pâtissier nuage','Rare',200,'Veste pastel et toque crème.'),
+('pharaon-solaire','Pharaon solaire','Légendaire',6000,'Coiffe lapis-lazuli et bijoux dorés.'),
+('esprit-aurores','Esprit des aurores','Légendaire',18000,'Cape cyan-violet et couronne lumineuse.')
+ON CONFLICT (id) DO UPDATE SET
+  name=EXCLUDED.name, rarity=EXCLUDED.rarity,
+  price_cataris=EXCLUDED.price_cataris, description=EXCLUDED.description,
+  is_available=TRUE;
