@@ -11,9 +11,9 @@ La première tranche de développement comprend :
 - une salle d'attente qui affiche l'hôte et les joueurs présents ;
 - des tests automatisés du serveur et du parcours de création/entrée.
 
-**Ce n'est pas encore une partie jouable complète.** Les salons sont temporaires (mémoire du serveur), l'actualisation est manuelle et il n'y a pas encore de synchronisation temps réel, de lancement de partie, de déplacements, de rôles, de tâches, de comptes ou de sauvegarde persistante. Les menus Boutique, Passe, Amis, Compte et Réglages sont encore des étapes futures.
+**Ce n'est pas encore une partie jouable complète.** Les salons sont temporaires (mémoire du serveur), l'actualisation est manuelle et il n'y a pas encore de synchronisation temps réel, de lancement de partie, de déplacements, de rôles, de tâches, de comptes ou de sauvegarde persistante. Le catalogue de 22 skins validés est visible, mais les achats restent désactivés. Les écrans de compte proposent inscription, connexion et changement de pseudo ; l’API PostgreSQL est préparée mais nécessite encore une base configurée et une migration appliquée. Les fonctions Amis, Passe et Réglages restent à développer.
 
-## Architecture
+## Comptes et base de données\n\nLe schéma PostgreSQL est dans `database/schema.sql`. Le serveur utilise `DATABASE_URL` et le pilote `pg`. Tant que la base n’est pas provisionnée et le schéma appliqué, les routes de compte répondent volontairement `503` ; aucun compte persistant ne peut être créé. Les mots de passe sont hachés avec scrypt côté serveur et les sessions utilisent un jeton aléatoire HttpOnly dont seul le hash est stocké. Voir `docs/DATABASE_SETUP.md`.\n\n## Architecture
 Voir docs/ARCHITECTURE.md et docs/UI_DIRECTION.md.
 
 ## Prérequis
