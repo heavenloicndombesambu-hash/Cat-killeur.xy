@@ -95,3 +95,8 @@
 /* États de préparation dans les salons. */
 .ready-label{display:block;margin-top:5px;color:#a8d7c8;font-size:9px;font-weight:900;letter-spacing:.08em}
 .player-tile:has(.ready-label){border-color:#41645c}
+
+
+/* Modération du salon par son hôte. */
+.kick-button{display:block;width:100%;margin-top:8px;padding:7px 9px;border:1px solid rgba(255,132,132,.35);border-radius:8px;background:rgba(112,35,45,.22);color:#ffc1c1;font:800 9px inherit;letter-spacing:.08em;cursor:pointer}
+.kick-button:active{transform:translateY(1px)}
