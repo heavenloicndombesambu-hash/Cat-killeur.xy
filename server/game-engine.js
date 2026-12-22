@@ -49,7 +49,7 @@ export function createGame(room) {
   for(const p of good){assignments[p.id]=shuffle(TASKS).slice(0,taskCount).map(t=>({...t,completed:false}));}
   return {
     id:randomUUID(),roomCode:room.code,map:room.map,status:"playing",startedAt:now(),
-    players:room.players.map(p=>({id:p.id,nickname:p.nickname,accountId:p.accountId||null,isBot:!!p.isBot,alive:true,x:Math.round(100+Math.random()*800),y:Math.round(100+Math.random()*500),lastActionAt:now()})),
+    players:room.players.map(p=>({id:p.id,nickname:p.nickname,accountId:p.accountId||null,isBot:!!p.isBot,difficulty:p.difficulty||"normal",alive:true,x:Math.round(100+Math.random()*800),y:Math.round(100+Math.random()*500),lastActionAt:now()})),
     roles, tasks:assignments, taskProgress:0, totalTasks:good.length*taskCount,
     bodies:[], meeting:null, sabotage:null, events:[], winner:null, turn:0
   };
@@ -127,9 +127,11 @@ export function botTurn(game){
   const actions=[];
   for(const bot of game.players.filter(p=>p.isBot&&p.alive)){
     const role=game.roles[bot.id];const targets=game.players.filter(p=>p.alive&&p.id!==bot.id);
-    if(role?.team==="evil"&&targets.length>1&&Math.random()<0.18){
-      const target=pick(targets);target.alive=false;const body={id:randomUUID(),reported:false};game.bodies.push(body);actions.push({type:"elimination",botId:bot.id,bodyId:body.id});
-    }else if(role?.team==="good"){
+    const skill={facile:0.35,normal:0.55,difficile:0.72,impossible:0.86,demon:0.95}[bot.difficulty]??0.55;
+    if(role?.team==="evil"&&targets.length>1&&Math.random()<skill*0.32){
+      const candidates=targets.filter(target=>game.roles[target.id]?.team!=="evil");
+      if(candidates.length){const target=pick(candidates);target.alive=false;const body={id:randomUUID(),reported:false};game.bodies.push(body);actions.push({type:"elimination",botId:bot.id,bodyId:body.id});}
+    }else if(role?.team==="good"&&Math.random()<skill){
       const task=game.tasks[bot.id]?.find(t=>!t.completed);if(task){task.completed=true;game.taskProgress++;actions.push({type:"task",botId:bot.id,taskId:task.id});}
     }
     const dx=(Math.random()-.5)*60,dy=(Math.random()-.5)*60;bot.x=Math.max(0,Math.min(1000,bot.x+dx));bot.y=Math.max(0,Math.min(700,bot.y+dy));
