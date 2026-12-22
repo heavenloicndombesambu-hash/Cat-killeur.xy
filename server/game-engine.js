@@ -73,7 +73,7 @@ export function movePlayer(game,playerId,x,y){
   const player=alive(game,playerId);if(game.status!=="playing"||!player)throw new Error("Déplacement impossible.");
   if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>1000||y<0||y>700)throw new Error("Position invalide.");
   if(Math.hypot(x-player.x,y-player.y)>115)throw new Error("Déplacement trop rapide.");
-  player.x=x;player.y=y;player.lastActionAt=now();event(game,"move",{playerId,x,y});return player;
+  if(now()-(player.lastMoveAt||0)<70)throw new Error("Déplacement trop rapide.");player.x=x;player.y=y;player.lastActionAt=now();player.lastMoveAt=now();event(game,"move",{playerId,x,y});return player;
 }
 export function completeTask(game,playerId,taskId){
   const player=alive(game,playerId);const role=game.roles[playerId];
