@@ -5,6 +5,7 @@ Construire un jeu de déduction sociale multijoueur original, avec un client web
 
 ## État actuel vérifié
 - Client web responsive dans client/, avec menu CAT KILLEUR, navigation et parcours de création/rejoindre un salon.
+- Zone d'entraînement locale dans le navigateur : cour d'école dessinée en Canvas, personnage 2D, commandes tactiles et clavier, caméra centrée sur le personnage.
 - Serveur HTTP Node.js natif dans server/index.js.
 - Route GET /health.
 - API de salons : lister les salons publics, créer un salon, consulter un salon et rejoindre avec un code.
@@ -62,7 +63,8 @@ Les sous-dossiers sont une cible d'organisation : ils seront créés au moment o
 2. Contrat de salons et première API HTTP — réalisé, sans temps réel.
 3. Création, code d'invitation, entrée et consultation de salon — première version réalisée.
 4. Synchronisation automatique de deux clients et reconnexion — à faire.
-5. Déplacement, caméra et première carte jouable — à faire.
+5. Prototype local de déplacement, caméra et cour d'école — ajouté, tests navigateur à faire.
+6. Première carte multijoueur synchronisée — à faire.
 6. Tâches, interactions, rôles et pouvoirs validés — à faire.
 7. Sabotages, réunions, votes et conditions de victoire — à faire.
 8. Comptes, PostgreSQL et progression — à faire.
