@@ -49,7 +49,7 @@ export function createGame(room) {
   for(const p of good){assignments[p.id]=shuffle(TASKS).slice(0,taskCount).map(t=>({...t,completed:false}));}
   return {
     id:randomUUID(),roomCode:room.code,map:room.map,status:"playing",startedAt:now(),
-    players:room.players.map(p=>({id:p.id,nickname:p.nickname,isBot:!!p.isBot,alive:true,x:Math.round(100+Math.random()*800),y:Math.round(100+Math.random()*500),lastActionAt:now()})),
+    players:room.players.map(p=>({id:p.id,nickname:p.nickname,accountId:p.accountId||null,isBot:!!p.isBot,alive:true,x:Math.round(100+Math.random()*800),y:Math.round(100+Math.random()*500),lastActionAt:now()})),
     roles, tasks:assignments, taskProgress:0, totalTasks:good.length*taskCount,
     bodies:[], meeting:null, sabotage:null, events:[], winner:null, turn:0
   };
