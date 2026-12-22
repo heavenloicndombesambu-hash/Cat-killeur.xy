@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server/index.js",
-    "check": "node --check server/index.js && node --check client/app.js && node --check tests/server.test.js",
+    "check": "node --check server/index.js && node --check client/app.js && node --check tests/server.test.js && node --check server/game-engine.js && node --check tests/game-engine.test.js",
     "test": "node --test"
   },
   "dependencies": {
