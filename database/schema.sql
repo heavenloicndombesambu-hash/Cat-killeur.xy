@@ -175,3 +175,5 @@ CREATE TABLE IF NOT EXISTS match_history (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS match_history_account_created_idx ON match_history(account_id,created_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS match_history_game_account_unique ON match_history(game_id,account_id) WHERE account_id IS NOT NULL;
