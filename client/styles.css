@@ -90,3 +90,8 @@
 .pass-reward strong{font-size:10px;line-height:1.35}
 .pass-reward small{font-size:9px;color:#b9d1c8}
 @media(max-width:620px){.pass-level-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.pass-hero{padding:16px}.pass-tracks span{font-size:8px}}
+
+
+/* États de préparation dans les salons. */
+.ready-label{display:block;margin-top:5px;color:#a8d7c8;font-size:9px;font-weight:900;letter-spacing:.08em}
+.player-tile:has(.ready-label){border-color:#41645c}
