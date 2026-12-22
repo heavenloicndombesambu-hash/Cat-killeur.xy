@@ -93,7 +93,13 @@ const games=new Map();
 const roomStreams=new Map();
 const gameTimers=new Map();
 async function persistRoom(room){if(!pool)return;await pool.query("INSERT INTO game_rooms(code,state,status,updated_at,expires_at) VALUES($1,$2::jsonb,$3,now(),now()+interval '24 hours') ON CONFLICT(code) DO UPDATE SET state=EXCLUDED.state,status=EXCLUDED.status,updated_at=now(),expires_at=now()+interval '24 hours'",[room.code,JSON.stringify(room),room.status]);}
-async function persistGame(game){if(!pool)return;const room=rooms.get(game.roomCode);if(room)await persistRoom(room);await pool.query("INSERT INTO game_sessions(id,room_code,state,status,winner,started_at,updated_at,finished_at) VALUES($1,$2,$3::jsonb,$4,$5,to_timestamp($6/1000.0),now(),CASE WHEN $4='finished' THEN now() ELSE NULL END) ON CONFLICT(id) DO UPDATE SET state=EXCLUDED.state,status=EXCLUDED.status,winner=EXCLUDED.winner,updated_at=now(),finished_at=EXCLUDED.finished_at",[game.id,game.roomCode,JSON.stringify(game),game.status,game.winner,game.startedAt]);}
+async function persistGame(game){
+ if(!pool)return;
+ const room=rooms.get(game.roomCode);
+ if(room){if(game.status==="finished")room.status="finished";await persistRoom(room);}
+ await pool.query("INSERT INTO game_sessions(id,room_code,state,status,winner,started_at,updated_at,finished_at) VALUES($1,$2,$3::jsonb,$4,$5,to_timestamp($6/1000.0),now(),CASE WHEN $4='finished' THEN now() ELSE NULL END) ON CONFLICT(id) DO UPDATE SET state=EXCLUDED.state,status=EXCLUDED.status,winner=EXCLUDED.winner,updated_at=now(),finished_at=EXCLUDED.finished_at",[game.id,game.roomCode,JSON.stringify(game),game.status,game.winner,game.startedAt]);
+ for(const item of game.events){await pool.query("INSERT INTO game_events(id,game_id,event_type,payload,created_at) VALUES($1,$2,$3,$4::jsonb,to_timestamp($5/1000.0)) ON CONFLICT(id) DO NOTHING",[item.id,game.id,item.type,JSON.stringify(item),item.at]);}
+}
 function broadcastRoom(room){for(const res of roomStreams.get(room.code)||[]){res.write("event: room\\ndata: "+JSON.stringify({room:publicRoom(room)})+"\\n\\n");}}
 function broadcastGame(game){for(const res of roomStreams.get(game.roomCode)||[]){res.write("event: game\\ndata: "+JSON.stringify({gameId:game.id,updatedAt:Date.now()})+"\\n\\n");}}
 function streamRoom(req,res,room){res.writeHead(200,{"Content-Type":"text/event-stream; charset=utf-8","Cache-Control":"no-cache, no-transform","Connection":"keep-alive","X-Accel-Buffering":"no"});res.write("event: room\\ndata: "+JSON.stringify({room:publicRoom(room)})+"\\n\\n");const clients=roomStreams.get(room.code)||new Set();clients.add(res);roomStreams.set(room.code,clients);const heartbeat=setInterval(()=>res.write(": ping\\n\\n"),20000);req.on("close",()=>{clearInterval(heartbeat);clients.delete(res);if(!clients.size)roomStreams.delete(room.code);});}
