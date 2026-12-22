@@ -50,3 +50,14 @@ Le passe affiche une progression sauvegardée dans `battle_pass_progress`, mais 
 - **Créé** : contrôle « RETIRER » affiché uniquement à l'hôte dans l'interface.
 - **Test automatisé ajouté** : refus d'un non-hôte, retrait par l'hôte et protection contre l'auto-retrait.
 - **À valider** : exécution GitHub Actions et test manuel multi-joueurs.
+
+
+## Maintenance des sessions de salon — 22 décembre 2026
+
+- **Créé** : un jeton aléatoire cryptographiquement fort est émis à chaque création ou entrée dans un salon.
+- **Créé** : seul le hachage SHA-256 du jeton est conservé dans l'objet joueur côté serveur ; le jeton brut n'est retourné qu'au joueur concerné.
+- **Créé** : les actions « prêt », « retirer » et « quitter » vérifient désormais le couple identifiant + jeton avec comparaison en temps constant.
+- **Créé** : le client transmet le jeton dans les trois parcours d'entrée (création, code privé, liste publique).
+- **Tests ajoutés** : refus d'un jeton absent ou incorrect et vérification que le hachage n'est pas exposé dans les données publiques.
+- **À valider** : exécution GitHub Actions du commit de maintenance.
+- **Toujours à faire** : les salons restent en mémoire et disparaissent au redémarrage ; aucune partie en temps réel, IA de bots, attribution de rôles ou tâches synchronisées n'est encore activée. La persistance des matchs nécessite les tables PostgreSQL et les transactions de partie.
