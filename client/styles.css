@@ -67,3 +67,26 @@
 .friend-state{color:var(--mint2);font-size:9px;font-weight:900;letter-spacing:.08em}
 .friend-row .action-button{padding:9px 10px;font-size:9px}
 @media(max-width:620px){.friends-columns{grid-template-columns:1fr}.friend-row{gap:7px}.friend-row .action-button{padding:8px;font-size:8px}}
+
+
+/* Passe de combat : progression et récompenses saisonnières. */
+.pass-hero{padding:22px;border:1px solid #54766d;border-radius:16px;background:linear-gradient(135deg,#203f3a,#172b31 70%,#2c3150);box-shadow:0 12px 30px #0002}
+.pass-hero h2{font-size:clamp(23px,4vw,34px);margin:8px 0 16px}
+.pass-level{display:flex;align-items:center;justify-content:space-between;font-size:17px;font-weight:900;gap:12px}
+.pass-level span{font-size:12px;color:#c5d9d2}
+.pass-progress{height:12px;margin-top:12px;border-radius:20px;overflow:hidden;background:#102421;border:1px solid #54766d}
+.pass-progress span{display:block;height:100%;border-radius:20px;background:linear-gradient(90deg,#50d4b3,#b2ed9b)}
+.pass-hint{font-size:11px;color:#c4d6d0;margin:8px 0 18px}
+.pass-tracks{display:flex;flex-wrap:wrap;gap:8px}
+.pass-tracks span{padding:9px 11px;border:1px solid #72958a;border-radius:8px;font-size:9px;font-weight:900;letter-spacing:.06em}
+.pass-section-title{margin:22px 0 12px;font-size:18px}
+.pass-level-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.pass-reward{min-width:0;padding:12px 9px;border:1px solid #526c65;border-radius:11px;background:#1a3331;display:flex;flex-direction:column;align-items:center;text-align:center;gap:7px}
+.pass-reward.unlocked{border-color:#65cdb0;background:#20443c}
+.pass-reward.locked{opacity:.68}
+.pass-reward-top{width:100%;display:flex;justify-content:space-between;gap:4px;font-size:8px;letter-spacing:.03em}
+.pass-reward-top span{color:#a7c3b9}
+.pass-reward-icon{font-size:28px;line-height:1.4}
+.pass-reward strong{font-size:10px;line-height:1.35}
+.pass-reward small{font-size:9px;color:#b9d1c8}
+@media(max-width:620px){.pass-level-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.pass-hero{padding:16px}.pass-tracks span{font-size:8px}}
