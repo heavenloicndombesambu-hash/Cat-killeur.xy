@@ -6,7 +6,7 @@ Ce catalogue contient les décisions du créateur. Les prix sont en Cataris. Les
 |---:|---|---|---:|---|---|
 | 01 | Roi solaire | Légendaire | 20 000 | Accepté | Armure ivoire et or, cape rouge profond et couronne solaire. |
 | 02 | Gardien des abysses | Épique | 15 000 | Accepté | Combinaison de plongée bleu nuit, hublot lumineux et bulles. |
-| 03 | Dragon de jade | Légendaire | À définir | Modification demandée | Écailles vert jade, cornes sculptées et fumée légère. Détail de la modification à préciser. |
+| 03 | Dragon de jade | Légendaire | Gratuit (0) | Accepté, gratuit | Écailles vert jade, cornes sculptées et fumée légère. |
 | 04 | Astronaute nébuleuse | Épique | 700 000 | Accepté, prix modifié | Combinaison violette, visière étoilée et poussière cosmique. |
 | 05 | Samouraï écarlate | Légendaire | 1 000 000 | Accepté, prix modifié | Armure rouge sombre, épaulières et petit ruban animé. Seul skin à 1 million. |
 | 06 | Sorcier des lucioles | Épique | 207 | Accepté, prix modifié | Cape bleu pétrole, chapeau pointu et lucioles flottantes. |
@@ -39,8 +39,9 @@ Ce catalogue contient les décisions du créateur. Les prix sont en Cataris. Les
 
 - Acceptés : 17 skins.
 - Refusés : 8 skins.
-- À modifier : le Dragon de jade (n° 3). Les autres demandes de modification ont été prises en compte comme des changements de prix.
+- Tous les skins acceptés ont un prix défini ; le Dragon de jade (n° 3) est gratuit.
 - Le Samouraï écarlate (n° 5) est le seul skin à 1 000 000 Cataris.
+- Le Dragon de jade (n° 3) est gratuit.
 - Prix des skins acceptés : pensés pour rester accessibles aux nouveaux joueurs, à l'exception des prix élevés explicitement demandés pour les n° 4 et 5.
 
 ## Présentation boutique souhaitée
