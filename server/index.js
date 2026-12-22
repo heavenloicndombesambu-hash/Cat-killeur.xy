@@ -33,7 +33,7 @@ function passSeasonAt(date=new Date()){
  const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Paris",month:"2-digit",day:"2-digit",year:"numeric"}).formatToParts(date);
  const month=Number(parts.find(part=>part.type==="month").value),day=Number(parts.find(part=>part.type==="day").value),year=Number(parts.find(part=>part.type==="year").value);
  const key=month*100+day;
- if(key>=1125&&key<=1127)return {event:true,id:"convergence-"+date.getFullYear(),name:"Convergence CAT AND COW",cycleYear:date.getFullYear()};
+ if(key>=1125&&key<=1127)return {event:true,id:"convergence-"+year,name:"Convergence CAT AND COW",cycleYear:year};
  let season;
  for(const item of PASS_SEASONS){const start=item.start[0]*100+item.start[1],end=item.end[0]*100+item.end[1];if(start<=end?key>=start&&key<=end:key>=start||key<=end){season=item;break;}}
  if(!season)season=PASS_SEASONS[11];
