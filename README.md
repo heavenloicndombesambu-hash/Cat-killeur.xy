@@ -39,3 +39,8 @@ GitHub Actions exécute ces deux commandes lors des push sur main et des pull re
 - Aucun secret, mot de passe ou clé privée dans Git.
 - Une fonctionnalité n'est terminée qu'après vérification et tests.
 - Les limites et étapes restantes sont documentées.
+
+
+## Bots configurables
+
+L’hôte peut choisir entre 0 et le nombre de places disponibles moins une place pour lui-même. Les bots sont ajoutés au salon dès sa création. Difficultés proposées : facile, normal, difficile, impossible et démon. À ce stade, les bots sont des occupants de salon : leur IA de déplacement, de tâches et de déduction n’est pas encore implémentée.
