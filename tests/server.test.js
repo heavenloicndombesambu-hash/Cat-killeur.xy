@@ -14,4 +14,7 @@ const created=await fetch("http://127.0.0.1:"+port+"/api/rooms",{method:"POST",h
 const joined=await fetch("http://127.0.0.1:"+port+"/api/rooms/"+createdData.room.code+"/join",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({nickname:"Invité"})});assert.equal(joined.status,200);const joinedData=await joined.json();assert.equal(joinedData.room.playerCount,2);assert.equal(joinedData.room.players[1].nickname,"Invité");
 const listed=await fetch("http://127.0.0.1:"+port+"/api/rooms");const listedData=await listed.json();assert.equal(listedData.rooms.length,1);assert.equal(listedData.rooms[0].code,createdData.room.code);
 const detail=await fetch("http://127.0.0.1:"+port+"/api/rooms/"+createdData.room.code);assert.equal(detail.status,200);assert.equal((await detail.json()).room.playerCount,2);
+const left=await fetch("http://127.0.0.1:"+port+"/api/rooms/"+createdData.room.code+"/leave",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({playerId:createdData.playerId})});assert.equal(left.status,200);const leftData=await left.json();assert.equal(leftData.room.playerCount,1);assert.equal(leftData.room.players[0].nickname,"Invité");assert.equal(leftData.room.players[0].isHost,true);
+const invalidLeave=await fetch("http://127.0.0.1:"+port+"/api/rooms/"+createdData.room.code+"/leave",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({playerId:"unknown"})});assert.equal(invalidLeave.status,404);
+
 });
