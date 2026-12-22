@@ -14,7 +14,7 @@ Ce dossier prépare la persistance PostgreSQL de CAT KILLEUR. Le schéma n'est p
 
 ## Règles de sécurité à respecter dans l'API
 
-1. Ne jamais enregistrer un mot de passe en clair. Hacher avec Argon2id côté serveur.
+1. Ne jamais enregistrer un mot de passe en clair. Hacher avec scrypt côté serveur (implémenté actuellement).
 2. Ne jamais accepter du client le solde final de Cataris, le niveau, la propriété d'un skin ou les droits admin.
 3. Exécuter un achat dans une transaction SQL : verrouiller le profil, vérifier le solde et l'absence de doublon, débiter puis ajouter l'objet et une ligne de registre.
 4. Normaliser les pseudos côté serveur et appliquer l'unicité sur `username_normalized`.
@@ -25,9 +25,9 @@ Ce dossier prépare la persistance PostgreSQL de CAT KILLEUR. Le schéma n'est p
 
 - Créer une base PostgreSQL managée et définir `DATABASE_URL` dans les variables privées du service.
 - Appliquer `schema.sql` avec un outil de migration contrôlé.
-- Implémenter et tester les routes d'inscription, connexion, déconnexion, profil, changement de pseudo, amis, inventaire, achats et passe.
-- Tant que ces routes et tests ne sont pas présents, l'interface invitée locale ne constitue pas un vrai compte et aucune donnée n'est synchronisée entre appareils.
+- Les routes déjà préparées couvrent inscription, connexion, déconnexion, profil, changement de pseudo, demandes d'amis, inventaire, achat et équipement de skins. Le passe et l'administration sécurisée restent à implémenter.
+- Tant que la base n'est pas provisionnée et le schéma appliqué, ces routes répondent 503 et aucun compte persistant ne peut être créé. Les salons invités restent temporaires.
 
 ## État
 
-Schéma initial préparé. Aucune base n'a été créée ou modifiée et aucun compte n'a été supprimé.
+Schéma préparé avec 22 skins du catalogue validé et sessions persistantes. API compte, boutique, inventaire et demandes d'amis ajoutée au code. Aucune base n'a été créée ou modifiée, aucun compte n'a été supprimé et le fonctionnement en production n'est pas encore vérifié.
