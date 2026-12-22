@@ -67,7 +67,7 @@ Le passe affiche une progression sauvegardée dans `battle_pass_progress`, mais 
 
 - **Créé** : moteur serveur isolé avec attribution secrète des équipes et rôles, distribution de tâches, conditions de victoire par tâches et par élimination, vote et rôle du Juge.
 - **Créé** : endpoints protégés par jeton pour démarrer, consulter, déplacer, accomplir une tâche, saboter, réparer, signaler et voter.
-- **Créé** : première boucle de bots avec déplacements, tâches et actions automatiques ; cette IA reste basique et ne simule pas encore une déduction sociale crédible.
+- **Créé** : première boucle de bots avec déplacements, tâches et actions automatiques ; la probabilité d'action varie selon les cinq difficultés. Cette IA reste basique et ne simule pas encore une déduction sociale crédible.
 - **Créé** : diffusion des mises à jour via Server-Sent Events, affichage de partie et commandes de déplacement dans le client.
 - **Créé** : tables PostgreSQL de salons, parties, événements et historique ; restauration des salons/parties actives au démarrage.
 - **Créé** : restauration de session dans le navigateur après rechargement.
