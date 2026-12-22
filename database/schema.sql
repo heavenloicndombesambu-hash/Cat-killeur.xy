@@ -96,3 +96,13 @@ CREATE INDEX IF NOT EXISTS currency_ledger_account_created_idx
   ON currency_ledger(account_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS moderation_actions_target_created_idx
   ON moderation_actions(target_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS account_sessions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS account_sessions_account_idx ON account_sessions(account_id);
+CREATE INDEX IF NOT EXISTS account_sessions_expiry_idx ON account_sessions(expires_at);
