@@ -1,22 +1,19 @@
 # Architecture technique de CAT KILLEUR
 
 ## Objectif
-
 Construire un jeu de déduction sociale multijoueur original, avec un client web/mobile et un serveur qui reste l'autorité pour les parties, les rôles, les récompenses et les sauvegardes.
 
-## État vérifié du dépôt
+## État actuel vérifié
+- Client web responsive dans client/, avec menu CAT KILLEUR, navigation et parcours de création/rejoindre un salon.
+- Serveur HTTP Node.js natif dans server/index.js.
+- Route GET /health.
+- API de salons : lister les salons publics, créer un salon, consulter un salon et rejoindre avec un code.
+- Validation serveur du pseudo, de la carte et de la capacité (4 à 20 joueurs).
+- Tests automatisés couvrant le démarrage HTTP et le premier parcours de salon.
 
-- Client statique dans `client/`.
-- Serveur HTTP Node.js dans `server/index.js`.
-- Route `GET /health` et service des fichiers du client.
-- Modules natifs de Node.js ; aucune dépendance externe nécessaire pour cette base.
-- Tests automatisés dans `tests/`.
-
-Cette base n'est pas encore un jeu : aucun salon, compte, mouvement synchronisé, rôle, tâche, vote ou système de sauvegarde n'est implémenté.
+**Limites actuelles :** les salons sont conservés en mémoire et disparaissent au redémarrage du serveur. L'actualisation du salon est manuelle. Il n'y a pas encore de WebSocket/Socket.IO, de synchronisation automatique, de sortie individuelle du salon, de lancement de partie, de comptes, de base de données, de mouvement, de rôles ni de gameplay.
 
 ## Architecture cible
-
-```text
 client/
   index.html
   styles.css
@@ -36,7 +33,6 @@ assets/
   audio/
 tests/
 docs/
-```
 
 Les sous-dossiers sont une cible d'organisation : ils seront créés au moment où leur code sera nécessaire.
 
@@ -53,6 +49,7 @@ Les sous-dossiers sont une cible d'organisation : ils seront créés au moment o
 - Temps réel via Socket.IO ou WebSocket après validation de la solution et du coût d'hébergement.
 - Validation serveur des salons, déplacements, actions, rôles, votes, victoires, monnaies et achats.
 - Limitation de débit, validation des entrées et journalisation des actions sensibles.
+- Les salons actuels sont un prototype en mémoire, pas une persistance.
 
 ### Données
 - PostgreSQL pour les comptes et la progression persistante.
@@ -61,23 +58,21 @@ Les sous-dossiers sont une cible d'organisation : ils seront créés au moment o
 - Secrets uniquement dans les variables d'environnement de l'hébergement.
 
 ## Ordre d'implémentation
-
-1. Base HTTP, page d'accueil et tests de santé.
-2. Contrat de salons et première connexion temps réel.
-3. Création, code d'invitation, entrée et sortie de salon.
-4. Synchronisation de deux clients et reconnexion.
-5. Déplacement, caméra et première carte jouable.
-6. Tâches, interactions, rôles et pouvoirs validés.
-7. Sabotages, réunions, votes et conditions de victoire.
-8. Comptes, PostgreSQL et progression.
-9. Cataris, boutique, inventaire et passe.
-10. Amis, groupes, messagerie et notifications.
-11. Sécurité renforcée, tests mobiles/PC et déploiement.
+1. Base HTTP, page d'accueil et tests de santé — réalisé.
+2. Contrat de salons et première API HTTP — réalisé, sans temps réel.
+3. Création, code d'invitation, entrée et consultation de salon — première version réalisée.
+4. Synchronisation automatique de deux clients et reconnexion — à faire.
+5. Déplacement, caméra et première carte jouable — à faire.
+6. Tâches, interactions, rôles et pouvoirs validés — à faire.
+7. Sabotages, réunions, votes et conditions de victoire — à faire.
+8. Comptes, PostgreSQL et progression — à faire.
+9. Cataris, boutique, inventaire et passe — à faire.
+10. Amis, groupes, messagerie et notifications — à faire.
+11. Sécurité renforcée, tests mobiles/PC et déploiement — à faire.
 
 Chaque étape doit être testée avant de passer à la suivante. Les fonctionnalités non testées restent indiquées comme « à faire ».
 
 ## Critères de qualité
-
 - Pas de bouton décoratif présenté comme une fonctionnalité.
 - Pas de fausse sauvegarde ni de données de démonstration présentées comme réelles.
 - Pas de secret dans le dépôt.
