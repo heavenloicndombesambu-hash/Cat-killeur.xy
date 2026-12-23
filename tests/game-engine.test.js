@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {createGame,publicGame,movePlayer,completeTask,eliminatePlayer,startSabotage,repairSabotage,reportBody,vote,botTurn} from "../server/game-engine.js";
+import {createGame,publicGame,movePlayer,completeTask,eliminatePlayer,useRolePower,startSabotage,repairSabotage,reportBody,vote,botTurn} from "../server/game-engine.js";
 function room(){return{code:"ABC234",map:"École abandonnée",players:Array.from({length:6},(_,i)=>({id:"p"+i,nickname:"Joueur"+i,isBot:i>=4,ready:true,difficulty:"normal"}))};}
 test("création de partie attribue un rôle secret et des tâches",()=>{
  const game=createGame(room());
@@ -31,6 +31,34 @@ test("un gentil ne peut pas éliminer un autre joueur",()=>{
  const good=game.players.find(p=>game.roles[p.id].team==="good");
  const target=game.players.find(p=>p.id!==good.id&&p.alive);
  assert.throws(()=>eliminatePlayer(game,good.id,target.id),/méchants/);
+});
+test("le Médecin peut protéger un joueur et empêcher une élimination",()=>{
+ const game=createGame(room());
+ const doctor=game.players[0],target=game.players[1],attacker=game.players[2];
+ game.roles[doctor.id]={role:"Médecin",team:"good"};
+ game.roles[target.id]={role:"Équipier",team:"good"};
+ game.roles[attacker.id]={role:"Tueur classique",team:"evil"};
+ doctor.x=300;doctor.y=300;target.x=320;target.y=300;attacker.x=330;attacker.y=300;
+ const protection=useRolePower(game,doctor.id,"protect",target.id);
+ assert.equal(protection.type,"protect");
+ assert.throws(()=>eliminatePlayer(game,attacker.id,target.id),/protégé/);
+});
+test("le Détective inspecte une cible proche sans révéler son rôle exact",()=>{
+ const game=createGame(room());
+ const detective=game.players[0],target=game.players[1];
+ game.roles[detective.id]={role:"Détective",team:"good"};
+ game.roles[target.id]={role:"Métamorphe",team:"evil"};
+ detective.x=300;detective.y=300;target.x=340;target.y=300;
+ const result=useRolePower(game,detective.id,"inspect",target.id);
+ assert.equal(result.team,"evil");
+ assert.equal(result.role,undefined);
+ assert.throws(()=>useRolePower(game,detective.id,"inspect",target.id),/rechargé/);
+});
+test("un rôle sans pouvoir ne peut pas protéger",()=>{
+ const game=createGame(room());
+ const player=game.players[0],target=game.players[1];
+ game.roles[player.id]={role:"Équipier",team:"good"};
+ assert.throws(()=>useRolePower(game,player.id,"protect",target.id),/ne possède pas/);
 });
 test("sabotage peut être réparé par un joueur non malveillant",()=>{
  const game=createGame(room()),evil=game.players.find(p=>game.roles[p.id].team==="evil"),good=game.players.find(p=>game.roles[p.id].team!=="evil");
