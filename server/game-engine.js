@@ -60,7 +60,7 @@ export function publicGame(game,viewerId) {
     id:game.id,roomCode:game.roomCode,map:game.map,status:game.status,
     players:game.players.map(p=>({id:p.id,nickname:p.nickname,isBot:p.isBot,alive:p.alive,x:p.x,y:p.y})),
     yourRole:viewerRole?{...viewerRole}:null,
-    yourTasks:game.tasks[viewerId]||[],killCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.killReadyAt||0,taskProgress:game.taskProgress,totalTasks:game.totalTasks,
+    yourTasks:game.tasks[viewerId]||[],killCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.killReadyAt||0,yourPowerCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.powerReadyAt||0,taskProgress:game.taskProgress,totalTasks:game.totalTasks,
     bodies:game.bodies.map(b=>({id:b.id,reported:b.reported})),
     meeting:game.meeting?{id:game.meeting.id,endsAt:game.meeting.endsAt,submitted:Object.keys(game.meeting.votes).length}:null,
     sabotage:game.sabotage?{type:game.sabotage.type,endsAt:game.sabotage.endsAt,repaired:game.sabotage.repaired}:null,
@@ -94,6 +94,7 @@ export function eliminatePlayer(game,playerId,targetId){
   const distance=Math.hypot(attacker.x-target.x,attacker.y-target.y);
   const range=game.roles[playerId]?.role==="Sniper"?300:125;
   if(distance>range)throw new Error("Ce joueur est trop loin.");
+  if((target.protectedUntil||0)>nowAt)throw new Error("Ce joueur est protégé pour le moment.");
   target.alive=false;
   const body={id:randomUUID(),playerId:target.id,reported:false};
   game.bodies.push(body);
@@ -104,6 +105,31 @@ export function eliminatePlayer(game,playerId,targetId){
   if(!evilCount){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}
   else if(evilCount>=living.length-evilCount){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil"});}
   return {bodyId:body.id,cooldownEndsAt:attacker.killReadyAt};
+}
+export function useRolePower(game,playerId,power,targetId){
+  const player=alive(game,playerId);
+  if(game.status!=="playing"||!player||game.meeting)throw new Error("Pouvoir indisponible.");
+  const role=game.roles[playerId]?.role;
+  const nowAt=now();
+  if((player.powerReadyAt||0)>nowAt)throw new Error("Ton pouvoir n'est pas encore rechargé.");
+  const target=targetId==="self"?player:alive(game,targetId);
+  if(!target)throw new Error("Cible indisponible.");
+  if(power==="protect"){
+    if(!["Médecin","Protecteur"].includes(role))throw new Error("Ce rôle ne possède pas ce pouvoir.");
+    if(Math.hypot(player.x-target.x,player.y-target.y)>220)throw new Error("La cible est trop loin.");
+    target.protectedUntil=nowAt+20000;
+    player.powerReadyAt=nowAt+60000;
+    event(game,"protection",{playerId,targetId:target.id,until:target.protectedUntil});
+    return {type:"protect",target:target.nickname,endsAt:target.protectedUntil,cooldownEndsAt:player.powerReadyAt};
+  }
+  if(power==="inspect"){
+    if(role!=="Détective")throw new Error("Ce rôle ne possède pas ce pouvoir.");
+    if(Math.hypot(player.x-target.x,player.y-target.y)>220)throw new Error("La cible est trop loin.");
+    player.powerReadyAt=nowAt+35000;
+    event(game,"inspection",{playerId,targetId:target.id});
+    return {type:"inspect",target:target.nickname,team:game.roles[target.id]?.team||"unknown",cooldownEndsAt:player.powerReadyAt};
+  }
+  throw new Error("Pouvoir inconnu.");
 }
 export function startSabotage(game,playerId,type){
   const player=alive(game,playerId);if(game.status!=="playing"||game.sabotage||game.roles[playerId]?.team!=="evil")throw new Error("Sabotage indisponible.");
