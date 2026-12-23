@@ -199,3 +199,6 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .live-actions{display:grid;gap:9px}.live-actions h3{margin:8px 0 2px;color:#c5e9dd;font-size:11px;letter-spacing:.12em}
 @media(orientation:landscape) and (max-height:520px){.live-game{grid-template-columns:minmax(0,1.7fr) minmax(190px,.8fr);align-items:start;gap:9px;padding:8px}.live-hud{grid-column:1/-1}.live-stage{grid-column:1;grid-row:2/4}.live-controls{grid-column:2;grid-row:2;flex-wrap:wrap}.live-actions{grid-column:2;grid-row:3;max-height:42vh;overflow:auto}#game-world{max-height:64vh}}
 @media(max-width:620px){.live-game{padding:8px}.live-controls span{font-size:7px}.live-controls button{width:39px;height:37px}.live-hud{gap:7px}.live-hud b{font-size:10px}}
+
+/* Actions de jeu : élimination clairement différenciée des interactions neutres. */
+.live-actions .action-button.danger{background:linear-gradient(135deg,#a93e4b,#722936);color:#fff;border:1px solid #e27a83;box-shadow:0 3px 0 #4e1b25}.live-actions .action-button.danger:active{transform:translateY(2px);box-shadow:0 1px 0 #4e1b25}.live-actions .action-button:disabled{opacity:.45;cursor:not-allowed}
