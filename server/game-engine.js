@@ -60,7 +60,7 @@ export function publicGame(game,viewerId) {
     id:game.id,roomCode:game.roomCode,map:game.map,status:game.status,
     players:game.players.filter(p=>p.id===viewerId||!(p.invisibleUntil>now())).map(p=>({id:p.id,nickname:p.disguiseUntil>now()&&p.disguiseName?p.disguiseName:p.nickname,isBot:p.isBot,alive:p.alive,x:p.x,y:p.y,disguised:!!(p.disguiseUntil>now())})),
     yourRole:viewerRole?{...viewerRole}:null,
-    yourTasks:game.tasks[viewerId]||[],yourStolenRole:game.players.find(p=>p.id===viewerId)?.stolenUntil>now()?game.players.find(p=>p.id===viewerId)?.stolenRole:null,yourLives:game.players.find(p=>p.id===viewerId)?.lives??null,killCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.killReadyAt||0,yourPowerCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.powerReadyAt||0,taskProgress:game.taskProgress,totalTasks:game.totalTasks,
+    yourTasks:game.tasks[viewerId]||[],yourStolenRole:game.players.find(p=>p.id===viewerId)?.stolenUntil>now()?game.players.find(p=>p.id===viewerId)?.stolenRole:null,yourGuessesUsed:game.players.find(p=>p.id===viewerId)?.guessesUsed||0,yourGuessMistakes:game.players.find(p=>p.id===viewerId)?.guessMistakes||0,yourLives:game.players.find(p=>p.id===viewerId)?.lives??null,killCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.killReadyAt||0,yourPowerCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.powerReadyAt||0,taskProgress:game.taskProgress,totalTasks:game.totalTasks,
     bodies:game.bodies.map(b=>({id:b.id,reported:b.reported})),holograms:(game.holograms||[]).filter(h=>h.expiresAt>now()).map(h=>({id:h.id,x:h.x,y:h.y,ownerId:h.ownerId,path:h.path,createdAt:h.createdAt,expiresAt:h.expiresAt})),
     meeting:game.meeting?{id:game.meeting.id,endsAt:game.meeting.endsAt,submitted:Object.keys(game.meeting.votes).length}:null,
     sabotage:game.sabotage?{type:game.sabotage.type,endsAt:game.sabotage.endsAt,repaired:game.sabotage.repaired}:null,
@@ -197,9 +197,10 @@ export function useRolePower(game,playerId,power,targetId,guessRole){
     if(!Object.values(ROLE_CATALOG).flat().includes(guessRole))throw new Error("Rôle proposé invalide.");
     player.guessesUsed=(player.guessesUsed||0)+1;const correct=game.roles[target.id]?.role===guessRole;
     if(!correct){player.guessMistakes=(player.guessMistakes||0)+1;if(player.guessMistakes>=2){player.alive=false;event(game,"mentalist-failed",{playerId,targetId:target.id});}}
-    else{target.alive=false;event(game,"mentalist-correct",{playerId,targetId:target.id});const living=game.players.filter(p=>p.alive),evilAlive=living.filter(p=>game.roles[p.id]?.team==="evil").length;if(!evilAlive){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}else if(evilAlive>=living.length-evilAlive){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil"});}}
+    else{if(game.roles[target.id]?.role==="Pélican"&&(target.lives??2)>1){target.lives=1;}else target.alive=false;event(game,"mentalist-correct",{playerId,targetId:target.id});const living=game.players.filter(p=>p.alive),evilAlive=living.filter(p=>game.roles[p.id]?.team==="evil").length;if(!evilAlive){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}else if(evilAlive>=living.length-evilAlive){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil"});}}
     event(game,"mentalist-guess",{playerId,targetId:target.id,correct,guessRole});
     if(player.guessesUsed>=3&&player.alive)player.guessesUsed=0;
+    if(!player.alive){const living=game.players.filter(p=>p.alive),evilAlive=living.filter(p=>game.roles[p.id]?.team==="evil").length;if(!evilAlive){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}else if(evilAlive>=living.length-evilAlive){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil"});}}
     return {type:"guess",correct,remainingMistakes:Math.max(0,2-(player.guessMistakes||0)),guessesLeft:Math.max(0,3-(player.guessesUsed||0)),target:target.nickname};
   }
   if(power==="steal"){
