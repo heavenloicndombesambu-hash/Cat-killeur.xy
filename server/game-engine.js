@@ -60,7 +60,7 @@ export function publicGame(game,viewerId) {
     id:game.id,roomCode:game.roomCode,map:game.map,status:game.status,
     players:game.players.map(p=>({id:p.id,nickname:p.nickname,isBot:p.isBot,alive:p.alive,x:p.x,y:p.y})),
     yourRole:viewerRole?{...viewerRole}:null,
-    yourTasks:game.tasks[viewerId]||[],taskProgress:game.taskProgress,totalTasks:game.totalTasks,
+    yourTasks:game.tasks[viewerId]||[],killCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.killReadyAt||0,taskProgress:game.taskProgress,totalTasks:game.totalTasks,
     bodies:game.bodies.map(b=>({id:b.id,reported:b.reported})),
     meeting:game.meeting?{id:game.meeting.id,endsAt:game.meeting.endsAt,submitted:Object.keys(game.meeting.votes).length}:null,
     sabotage:game.sabotage?{type:game.sabotage.type,endsAt:game.sabotage.endsAt,repaired:game.sabotage.repaired}:null,
@@ -83,6 +83,27 @@ export function completeTask(game,playerId,taskId){
   task.completed=true;game.taskProgress++;event(game,"task",{playerId,taskId});
   if(game.taskProgress>=game.totalTasks){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}
   return {task,taskProgress:game.taskProgress,totalTasks:game.totalTasks};
+}
+export function eliminatePlayer(game,playerId,targetId){
+  const attacker=alive(game,playerId),target=alive(game,targetId);
+  if(game.status!=="playing"||!attacker||!target||playerId===targetId)throw new Error("Élimination indisponible.");
+  if(game.roles[playerId]?.team!=="evil")throw new Error("Seuls les méchants peuvent éliminer un joueur.");
+  if(game.meeting)throw new Error("Attends la fin du vote.");
+  const nowAt=now();
+  if((attacker.killReadyAt||0)>nowAt)throw new Error("Action indisponible : attends la fin du délai.");
+  const distance=Math.hypot(attacker.x-target.x,attacker.y-target.y);
+  const range=game.roles[playerId]?.role==="Sniper"?300:125;
+  if(distance>range)throw new Error("Ce joueur est trop loin.");
+  target.alive=false;
+  const body={id:randomUUID(),playerId:target.id,reported:false};
+  game.bodies.push(body);
+  attacker.killReadyAt=nowAt+25000;
+  event(game,"elimination",{playerId,targetId:target.id,bodyId:body.id});
+  const living=game.players.filter(p=>p.alive);
+  const evilCount=living.filter(p=>game.roles[p.id]?.team==="evil").length;
+  if(!evilCount){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}
+  else if(evilCount>=living.length-evilCount){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil"});}
+  return {bodyId:body.id,cooldownEndsAt:attacker.killReadyAt};
 }
 export function startSabotage(game,playerId,type){
   const player=alive(game,playerId);if(game.status!=="playing"||game.sabotage||game.roles[playerId]?.team!=="evil")throw new Error("Sabotage indisponible.");
