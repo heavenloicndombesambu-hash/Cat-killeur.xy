@@ -97,7 +97,8 @@ export function eliminatePlayer(game,playerId,targetId){
   if(attackerRole?.team==="evil"&&game.roles[targetId]?.team==="evil")throw new Error("Tu ne peux pas éliminer un allié.");
   if((attacker.killReadyAt||0)>nowAt)throw new Error("Action indisponible : attends la fin du délai.");
   const distance=Math.hypot(attacker.x-target.x,attacker.y-target.y);
-  const range=["Sniper","Death Note","Pélican"].includes(attackerRole?.role)?300:125;
+  const rangeRole=attackerRole?.role==="Voleur"&&attacker.stolenUntil>nowAt?attacker.stolenRole:attackerRole?.role;
+  const range=["Sniper","Death Note","Pélican"].includes(rangeRole)?300:125;
   if(distance>range)throw new Error("Ce joueur est trop loin.");
   if((target.protectedUntil||0)>nowAt)throw new Error("Ce joueur est protégé pour le moment.");
   if(isSheriff&&game.roles[targetId]?.team!=="evil"){
@@ -116,7 +117,7 @@ export function eliminatePlayer(game,playerId,targetId){
   const pelican=attackerRole?.role==="Pélican";
   const body=pelican?null:{id:randomUUID(),playerId:target.id,reported:false};
   if(body)game.bodies.push(body);
-  attacker.killReadyAt=nowAt+(attackerRole?.role==="Death Note"?90000:pelican?20000:25000);
+  attacker.killReadyAt=nowAt+(attackerRole?.role==="Voleur"?0:attackerRole?.role==="Death Note"?90000:pelican?20000:25000);
   event(game,pelican?"pelican-devour":isSheriff?"sheriff-shot":"elimination",{playerId,targetId:target.id,bodyId:body?.id||null});
   const living=game.players.filter(p=>p.alive);
   const evilCount=living.filter(p=>game.roles[p.id]?.team==="evil").length;
