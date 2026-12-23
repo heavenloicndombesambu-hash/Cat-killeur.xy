@@ -120,3 +120,27 @@ Le passe affiche une progression sauvegardée dans `battle_pass_progress`, mais 
 - **Interface ajoutée** : les cibles proches sont proposées au Shérif avec un avertissement sur le risque de tir incorrect.
 - **À valider** : les tests automatiques de ces derniers commits n'ont pas encore fourni de résultat GitHub Actions. Aucun test sur un iPhone réel n'a été exécuté.
 - **À déployer** : ces derniers commits sont plus récents que le déploiement Render confirmé précédent ; attendre la confirmation d'un déploiement avant de dire que le pouvoir du Shérif est disponible en ligne.
+
+
+## Pouvoirs de l'ensemble des rôles — 23 décembre 2026
+
+- **Équipier** : accomplit les tâches de l'équipe des gentils.
+- **Détective** : inspecte un joueur proche et découvre son équipe (35 s).
+- **Médecin / Protecteur** : protège une cible proche pendant 20 s (60 s).
+- **Ingénieur** : passage technique vers une autre zone (45 s).
+- **Juge** : double vote consommé une seule fois par partie.
+- **Shérif** : peut tirer sur un méchant ; s'il vise un innocent, il est éliminé.
+- **Scientifique** : consulte la dernière trace de déplacement d'une cible proche (45 s).
+- **Infirmier** : diagnostic des événements récents sans révéler le rôle (45 s).
+- **Tueur classique** : élimination à courte portée (25 s).
+- **Métamorphe** : prend temporairement le pseudo d'un autre joueur (15 s d'effet, 50 s de recharge).
+- **Ninja** : devient invisible aux autres pendant 8 s (45 s).
+- **Sniper** : la flèche désigne une cible aléatoire ; le joueur choisit ensuite de tirer ou non. Portée augmentée.
+- **Hologramme** : crée une projection temporaire (9 s, 60 s).
+- **Dodo** : gagne s'il est éliminé lors d'un vote.
+- **Pélican** : possède deux vies, peut avaler un joueur sans laisser de corps (20 s) et gagne s'il devient le dernier survivant.
+- **Mentaliste** : réservé aux parties comptant plus de cinq humains ; peut proposer jusqu'à trois identités par série, sans recharge ; deux erreurs l'éliminent.
+- **Death Note** : élimination à portée étendue, recharge de 90 s.
+- **Voleur** : copie le rôle d'un joueur proche pendant 30 s ; pas de recharge pour utiliser ses pouvoirs copiés.
+- **À valider** : les tests couvrent les nouvelles mécaniques, mais les exécutions GitHub Actions sont encore en cours / à corriger. Les rôles doivent aussi être testés en parties réelles à plusieurs joueurs.
+- **Limites connues** : les bots n'exploitent pas encore intelligemment tous les pouvoirs ; l'équilibrage des chances d'attribution et les animations spécifiques à chaque pouvoir restent à approfondir.
