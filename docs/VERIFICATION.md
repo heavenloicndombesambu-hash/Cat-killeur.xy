@@ -87,3 +87,15 @@ Le passe affiche une progression sauvegardée dans `battle_pass_progress`, mais 
 - **À faire / bloquant** : les comptes ne peuvent réellement fonctionner qu'après configuration de PostgreSQL et application de `database/schema.sql`. Sans `DATABASE_URL`, l'écran de compte s'affiche mais les inscriptions et connexions sont refusées par le serveur.
 - **À faire** : animations de gameplay complètes (marche image par image, jetpacks, actions de rôle, sabotage, tâches, réunions, effets de carte et cinématiques). Les animations d'interface ajoutées ne signifient pas que ces animations de gameplay sont terminées.
 - **À valider** : tests automatiques et vérification sur iPhone après déploiement.
+
+
+## Comptes persistants et rendu de jeu — 23 décembre 2026
+
+- **Code ajouté** : au démarrage du serveur, le schéma `database/schema.sql` est appliqué automatiquement si `DATABASE_URL` est disponible. Les sessions expirées sont nettoyées.
+- **Code existant consolidé** : mots de passe hachés avec scrypt, sessions serveur en cookie HttpOnly, renouvellement par reconnexion, profils PostgreSQL, inventaire, achats, demandes d'amis, progression du passe et historique des matchs.
+- **Progression ajoutée** : une partie terminée crédite 100 XP en cas de victoire et 50 XP en cas de défaite, et met à jour les statistiques et l'XP du passe une seule fois par compte et par match.
+- **Identité des salons** : le pseudo affiché dans un salon est maintenant celui du compte authentifié, pas une valeur libre envoyée par le navigateur.
+- **Graphismes ajoutés/améliorés** : rendu Canvas 2D, personnage chat animé, personnage vache animé, caméra avec suivi doux, commandes maintenues pour se déplacer, décors distincts pour l'école, l'hôtel et le monde sous-marin, éléments de décor et effets d'ambiance.
+- **Limite de validation** : le code est poussé sur GitHub, mais les comptes ne peuvent pas encore être testés en production tant que `DATABASE_URL` n'est pas configurée. Aucun compte réel ne doit être créé avant cette étape.
+- **À tester** : migration PostgreSQL sur une vraie base, inscription/connexion/déconnexion sur iPhone, reprise de session après fermeture du navigateur, sauvegarde de profil et achats, deux joueurs humains dans une même partie, fluidité et lisibilité des graphismes en paysage.
+- **À faire** : sprites finaux dessinés par un artiste, animations de rôles et de tâches, effets de particules plus avancés, collision avec les décors, cartes complètes et tests multijoueurs approfondis.
