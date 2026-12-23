@@ -246,9 +246,9 @@ export function resolveMeeting(game){
   game.meeting=null;event(game,"meeting-result",{totals});
   const alivePlayers=game.players.filter(p=>p.alive);
   const evilAlive=alivePlayers.filter(p=>game.roles[p.id]?.team==="evil").length;
-  if(alivePlayers.length===1&&game.roles[alivePlayers[0].id]?.role==="Pélican"){game.status="finished";game.winner="neutral";event(game,"win",{winner:"neutral",role:"Pélican"});}
+  if(game.status!=="finished"){if(alivePlayers.length===1&&game.roles[alivePlayers[0].id]?.role==="Pélican"){game.status="finished";game.winner="neutral";event(game,"win",{winner:"neutral",role:"Pélican"});}
   else if(!evilAlive){game.status="finished";game.winner="good";}
-  else if(evilAlive>=alivePlayers.length-evilAlive){game.status="finished";game.winner="evil";}
+  else if(evilAlive>=alivePlayers.length-evilAlive){game.status="finished";game.winner="evil";}}
   return totals;
 }
 export function botTurn(game){
