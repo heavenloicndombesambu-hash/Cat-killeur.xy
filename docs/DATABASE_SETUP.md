@@ -1,6 +1,6 @@
 # Base de données — comptes et progression
 
-Ce dossier décrit la persistance PostgreSQL de CAT KILLEUR. Aucune base PostgreSQL n'est actuellement présente dans le workspace Render et `DATABASE_URL` n'est pas configurée. Le code est prêt à initialiser le schéma dès qu'une base durable sera raccordée.
+Ce dossier décrit la persistance PostgreSQL de CAT KILLEUR. Une base PostgreSQL Render gratuite de test est disponible en région Frankfurt, mais `DATABASE_URL` n'est pas encore présente dans les variables du service web. Cette base expire le 22 janvier 2027 ; elle est temporaire et ne convient pas à une conservation durable sans migration ou changement de formule avant cette date.
 
 ## Données prévues
 
@@ -24,10 +24,10 @@ Ce dossier décrit la persistance PostgreSQL de CAT KILLEUR. Aucune base Postgre
 ## Mise en service
 
 - Créer une base PostgreSQL managée et définir `DATABASE_URL` dans les variables privées du service.
-- Définir `DATABASE_URL` dans les variables privées du service. Au démarrage, le serveur lit `database/schema.sql` et applique les commandes idempotentes automatiquement.
+- Raccorder la base au service en ajoutant sa chaîne de connexion interne dans `DATABASE_URL` (Render Dashboard → service web → Environment). Au démarrage, le serveur lit `database/schema.sql` et applique les commandes idempotentes automatiquement. Ne jamais publier cette chaîne dans GitHub ou dans un message.
 - Les routes présentes couvrent inscription, connexion, déconnexion, profil, historique de matchs, changement de pseudo, demandes d'amis, inventaire, achat et équipement de skins. Le passe affiche la progression, mais les récupérations de récompenses et l'accès Premium restent à implémenter. L'administration sécurisée n'est pas implémentée.
 - Tant que `DATABASE_URL` n'est pas défini ou que l'initialisation échoue, les routes de compte répondent 503 et aucun compte persistant ne peut être créé. La création et l'entrée dans les salons exigent également une session de compte.
 
 ## État
 
-Schéma préparé avec 22 skins du catalogue validé et sessions persistantes. API compte, boutique, inventaire, historique, demandes d'amis et attribution d'XP après match ajoutées au code. Aucune base n'a été créée : aucune donnée de compte n'est donc encore stockée en production. Le serveur applique automatiquement le schéma quand `DATABASE_URL` est disponible. Les inscriptions/connexions doivent encore être testées après raccordement.
+Schéma préparé avec 22 skins du catalogue validé et sessions persistantes. API compte, boutique, inventaire, historique, demandes d'amis et attribution d'XP après match ajoutées au code. Une base gratuite de test est créée et disponible, mais aucune variable `DATABASE_URL` n'est encore définie sur le service : le schéma n'a donc pas été initialisé par le serveur et aucun compte ne peut encore être créé. La base expire le 22 janvier 2027. Le serveur appliquera automatiquement le schéma quand elle sera raccordée. Les inscriptions/connexions doivent encore être testées après raccordement.
