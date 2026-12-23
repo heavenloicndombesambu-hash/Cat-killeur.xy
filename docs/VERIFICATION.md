@@ -139,7 +139,7 @@ Le passe affiche une progression sauvegardée dans `battle_pass_progress`, mais 
 - **Hologramme** : crée une projection temporaire (9 s, 60 s).
 - **Dodo** : gagne s'il est éliminé lors d'un vote.
 - **Pélican** : possède deux vies, peut avaler un joueur sans laisser de corps (20 s) et gagne s'il devient le dernier survivant.
-- **Mentaliste** : réservé aux parties comptant plus de cinq humains ; peut proposer jusqu'à trois identités par série, sans recharge ; deux erreurs l'éliminent.
+- **Mentaliste** : réservé aux parties comptant plus de cinq humains ; dispose de trois essais au total, sans recharge ; deux erreurs l'éliminent.
 - **Death Note** : élimination à portée étendue, recharge de 90 s.
 - **Voleur** : copie le rôle d'un joueur proche pendant 30 s ; pas de recharge pour utiliser ses pouvoirs copiés.
 - **Tests automatiques** : le workflow GitHub Actions du commit `a2dd3ab86d4cbd9c3190b95eaae7aa0076b6feb7` a terminé avec succès (vérification de syntaxe et `npm test`). Les rôles doivent encore être testés en parties réelles à plusieurs joueurs.
