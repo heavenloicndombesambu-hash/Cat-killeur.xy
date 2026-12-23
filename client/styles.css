@@ -135,3 +135,51 @@ button:disabled{opacity:.48;cursor:not-allowed}
 @keyframes ck-spark{0%,100%{opacity:.45;transform:scale(.8) rotate(0)}50%{opacity:1;transform:scale(1.2) rotate(18deg)}}
 @media(max-width:620px){.auth-columns{grid-template-columns:1fr}.auth-welcome{padding:17px}.auth-mascots{height:76px}.auth-mascots span{font-size:48px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
+
+
+/* Scène principale jouable CAT KILLEUR — carte 2D et HUD. */
+.game-live-shell{display:grid;gap:12px;min-width:0}
+.game-top-hud{display:grid;grid-template-columns:1fr 1.2fr auto;align-items:center;gap:14px;padding:12px 15px;border:1px solid #54766d;border-radius:12px;background:linear-gradient(110deg,#183a36,#213e3b 65%,#253b50)}
+.game-top-hud>div:first-child{display:grid;gap:3px}
+.game-kicker,.game-task-progress>span{font-size:8px;font-weight:900;letter-spacing:.14em;color:#9ebbb1}
+.game-top-hud strong{font-size:17px;color:#f2fff9}
+.game-top-hud small{font-size:9px;font-weight:900;letter-spacing:.12em}
+.team-good{color:#70e1bd}.team-evil{color:#ff8790}.team-neutral{color:#eac67e}
+.game-task-progress{display:grid;gap:5px}
+.game-task-progress strong{font-size:13px;color:#f4fff9}
+.game-task-progress>div{height:7px;overflow:hidden;border-radius:10px;background:#102421}
+.game-task-progress i{display:block;height:100%;border-radius:10px;background:linear-gradient(90deg,#35d9b7,#b1ed9b)}
+.game-round-state{padding:9px 11px;border:1px solid #6c9185;border-radius:8px;color:#d9f9ee;font-size:9px;font-weight:900;letter-spacing:.1em;white-space:nowrap}
+.game-round-state b{color:#ffcf77}
+.game-layout{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:12px;align-items:start}
+.game-stage{position:relative;min-width:0;overflow:hidden;border:2px solid #152d29;border-radius:14px;background:#263f37;box-shadow:0 12px 28px #061b18aa}
+#game-world{display:block;width:100%;height:auto;aspect-ratio:1000/620;touch-action:none}
+.game-map-label{position:absolute;left:12px;top:11px;padding:7px 9px;border:1px solid #e6fff044;border-radius:7px;background:#122d2bbd;color:#e5fff5;font-size:8px;font-weight:900;letter-spacing:.1em;pointer-events:none}
+#game-minimap{position:absolute;right:11px;top:11px;width:126px;height:82px;border:1px solid #d5f7df99;border-radius:8px;background:#193a32dd;box-shadow:0 4px 16px #0005}
+.game-controls{position:absolute;left:12px;bottom:12px;display:grid;gap:5px;justify-items:center;padding:8px;border:1px solid #d8fff055;border-radius:13px;background:#112c2bd9;backdrop-filter:blur(8px);touch-action:none}
+.game-controls>div{display:flex;gap:5px}
+.game-controls button{width:39px;height:35px;border:1px solid #8cc5b4;border-radius:9px;background:#2c6259;color:#effff8;font-size:15px;font-weight:900;touch-action:none;user-select:none}
+.game-controls button:active{background:#45d8b8;color:#12352f}
+.game-side-panel{display:grid;gap:10px;max-height:620px;overflow:auto;padding:11px;border:1px solid #4c7069;border-radius:12px;background:#122b29}
+.game-side-panel section{display:grid;gap:8px}
+.game-side-panel h3{margin:0;color:#c9e6da;font-size:9px;font-weight:950;letter-spacing:.12em}
+.game-player-list,.game-task-list{display:grid;gap:5px}
+.game-player-row{display:flex;align-items:center;gap:7px;min-width:0;padding:7px;border:1px solid #34564e;border-radius:7px;background:#1a3833;font-size:10px;color:#effff7}
+.game-player-row>span:nth-child(2){flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.game-player-row small{color:#9dbbb0;font-size:7px;font-weight:900}
+.game-player-row>b{color:#ff9a9a;font-size:7px}
+.game-player-dot{width:9px;height:9px;flex:none;border-radius:50%;background:var(--player-color);box-shadow:0 0 9px var(--player-color)}
+.game-task-row{display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:7px;padding:7px;border:1px solid #3b5d54;border-radius:7px;background:#1a3833}
+.game-task-row>span:nth-child(2){font-size:9px;color:#f1fff7}
+.game-task-row small{display:block;margin-top:3px;color:#a6c1b6;font-size:8px}
+.game-task-row .action-button{padding:7px 8px;font-size:8px}
+.task-check{color:#f3d17a;text-align:center}
+.game-empty{color:#a7c3b9;font-size:9px}
+.game-result{padding:12px;border:1px solid #8acdb5;border-radius:9px;background:#234b40;text-align:center}
+.game-result h2{margin:0;color:#dcfff1;font-size:16px}
+.game-result p{margin:5px 0 0;color:#b5d5c8;font-size:9px}
+.game-footnote{margin:0;color:#9fbab0;font-size:9px;line-height:1.5}
+.game-side-panel>.action-button{width:100%;font-size:9px}
+@media(max-width:850px){.game-layout{grid-template-columns:minmax(0,1fr) 205px}.game-side-panel{max-height:500px;padding:8px}}
+@media(max-width:620px){.game-top-hud{grid-template-columns:1fr 1fr;gap:8px;padding:9px}.game-round-state{grid-column:1/-1;justify-self:start}.game-layout{grid-template-columns:minmax(0,1fr) 165px;gap:7px}.game-side-panel{max-height:54vh;padding:7px}.game-side-panel h3{font-size:8px}.game-player-row{padding:5px;font-size:8px}.game-task-row{grid-template-columns:14px minmax(0,1fr);gap:4px;padding:5px}.game-task-row .action-button{grid-column:2;justify-self:start}.game-task-row>span:nth-child(2){font-size:8px}#game-minimap{width:88px;height:57px;right:6px;top:6px}.game-map-label{left:6px;top:6px;font-size:6px;padding:5px}.game-controls{left:6px;bottom:6px;padding:5px;gap:3px}.game-controls button{width:32px;height:29px;font-size:12px}.game-footnote{font-size:8px}}
+@media(orientation:landscape) and (max-height:520px){.game-top-hud{padding:7px 10px}.game-layout{grid-template-columns:minmax(0,1fr) 205px}.game-side-panel{max-height:calc(100vh - 180px)}.game-live-shell{gap:7px}.game-controls button{width:34px;height:30px}}
