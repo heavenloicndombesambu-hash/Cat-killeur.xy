@@ -91,9 +91,10 @@ export function eliminatePlayer(game,playerId,targetId){
   const isSheriff=attackerRole?.role==="Shérif"&&attackerRole?.team==="good";
   const nowAt=now();
   const neutralAttacker=attackerRole?.team==="neutral"&&["Pélican","Death Note"].includes(attackerRole?.role);
-  const thiefAttacker=attackerRole?.role==="Voleur"&&player.stolenUntil>nowAt&&["Tueur classique","Métamorphe","Ninja","Sniper"].includes(player.stolenRole);
+  const thiefAttacker=attackerRole?.role==="Voleur"&&attacker.stolenUntil>nowAt&&["Tueur classique","Métamorphe","Ninja","Sniper"].includes(player.stolenRole);
   if(attackerRole?.team!=="evil"&&!isSheriff&&!neutralAttacker&&!thiefAttacker)throw new Error("Ton rôle ne permet pas cette élimination.");
   if(game.meeting)throw new Error("Attends la fin du vote.");
+  if(attackerRole?.team==="evil"&&game.roles[targetId]?.team==="evil")throw new Error("Tu ne peux pas éliminer un allié.");
   if((attacker.killReadyAt||0)>nowAt)throw new Error("Action indisponible : attends la fin du délai.");
   const distance=Math.hypot(attacker.x-target.x,attacker.y-target.y);
   const range=["Sniper","Death Note","Pélican"].includes(attackerRole?.role)?300:125;
@@ -196,7 +197,7 @@ export function useRolePower(game,playerId,power,targetId,guessRole){
     if(!Object.values(ROLE_CATALOG).flat().includes(guessRole))throw new Error("Rôle proposé invalide.");
     player.guessesUsed=(player.guessesUsed||0)+1;const correct=game.roles[target.id]?.role===guessRole;
     if(!correct){player.guessMistakes=(player.guessMistakes||0)+1;if(player.guessMistakes>=2){player.alive=false;event(game,"mentalist-failed",{playerId,targetId:target.id});}}
-    else{target.alive=false;event(game,"mentalist-correct",{playerId,targetId:target.id});}
+    else{target.alive=false;event(game,"mentalist-correct",{playerId,targetId:target.id});const living=game.players.filter(p=>p.alive),evilAlive=living.filter(p=>game.roles[p.id]?.team==="evil").length;if(!evilAlive){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}else if(evilAlive>=living.length-evilAlive){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil"});}}
     event(game,"mentalist-guess",{playerId,targetId:target.id,correct,guessRole});
     if(player.guessesUsed>=3&&player.alive)player.guessesUsed=0;
     return {type:"guess",correct,remainingMistakes:Math.max(0,2-(player.guessMistakes||0)),guessesLeft:Math.max(0,3-(player.guessesUsed||0)),target:target.nickname};
@@ -245,7 +246,8 @@ export function resolveMeeting(game){
   game.meeting=null;event(game,"meeting-result",{totals});
   const alivePlayers=game.players.filter(p=>p.alive);
   const evilAlive=alivePlayers.filter(p=>game.roles[p.id]?.team==="evil").length;
-  if(!evilAlive){game.status="finished";game.winner="good";}
+  if(alivePlayers.length===1&&game.roles[alivePlayers[0].id]?.role==="Pélican"){game.status="finished";game.winner="neutral";event(game,"win",{winner:"neutral",role:"Pélican"});}
+  else if(!evilAlive){game.status="finished";game.winner="good";}
   else if(evilAlive>=alivePlayers.length-evilAlive){game.status="finished";game.winner="evil";}
   return totals;
 }
