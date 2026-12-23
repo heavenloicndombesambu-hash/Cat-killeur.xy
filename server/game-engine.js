@@ -131,7 +131,7 @@ export function useRolePower(game,playerId,power,targetId,guessRole){
   if(game.status!=="playing"||!player||game.meeting)throw new Error("Pouvoir indisponible.");
   const baseRole=game.roles[playerId]?.role,nowAt=now();
   const role=baseRole==="Voleur"&&player.stolenUntil>nowAt?player.stolenRole:baseRole;
-  const noCooldown=["Mentaliste","Voleur"].includes(role);
+  const noCooldown=["Mentaliste","Voleur"].includes(baseRole);
   if(!noCooldown&&(player.powerReadyAt||0)>nowAt)throw new Error("Ton pouvoir n'est pas encore rechargé.");
   const target=["hologram","vent","vanish","disguise"].includes(power)?player:targetId==="self"?player:alive(game,targetId);
   if(["protect","inspect","diagnostic","trace","guess","steal"].includes(power)&&!target)throw new Error("Cible indisponible.");
