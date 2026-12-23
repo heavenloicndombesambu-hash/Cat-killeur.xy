@@ -75,3 +75,27 @@ test("signalement et vote terminent la réunion",()=>{
 test("les bots avancent leurs tâches ou actions sans erreur",()=>{
  const game=createGame(room());assert.doesNotThrow(()=>botTurn(game));assert.ok(game.turn===1);
 });
+
+test("l'Infirmier établit un diagnostic sans révéler le rôle",()=>{
+ const game=createGame(room()),nurse=game.players[0],target=game.players[1];
+ game.roles[nurse.id]={role:"Infirmier",team:"good"};
+ game.roles[target.id]={role:"Métamorphe",team:"evil"};
+ game.events.push({id:"e1",type:"protection",at:Date.now(),targetId:target.id});
+ nurse.x=300;nurse.y=300;target.x=330;target.y=300;
+ const result=useRolePower(game,nurse.id,"diagnostic",target.id);
+ assert.equal(result.type,"diagnostic");
+ assert.ok(result.activity.includes("a reçu une protection"));
+ assert.equal(result.role,undefined);
+ assert.throws(()=>useRolePower(game,nurse.id,"diagnostic",target.id),/rechargé/);
+});
+test("l'Hologramme crée une projection temporaire sans interaction",()=>{
+ const game=createGame(room()),player=game.players[0];
+ game.roles[player.id]={role:"Hologramme",team:"evil"};
+ const result=useRolePower(game,player.id,"hologram");
+ assert.equal(result.type,"hologram");
+ assert.equal(game.holograms.length,1);
+ assert.equal(game.holograms[0].path.length,3);
+ assert.ok(game.holograms[0].expiresAt>Date.now());
+ assert.throws(()=>useRolePower(game,player.id,"hologram"),/rechargé/);
+ assert.equal(publicGame(game,player.id).holograms.length,1);
+});
