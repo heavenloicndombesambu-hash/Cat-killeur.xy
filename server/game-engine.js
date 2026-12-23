@@ -60,7 +60,7 @@ export function publicGame(game,viewerId) {
     id:game.id,roomCode:game.roomCode,map:game.map,status:game.status,
     players:game.players.filter(p=>p.id===viewerId||!(p.invisibleUntil>now())).map(p=>({id:p.id,nickname:p.disguiseUntil>now()&&p.disguiseName?p.disguiseName:p.nickname,isBot:p.isBot,alive:p.alive,x:p.x,y:p.y,disguised:!!(p.disguiseUntil>now())})),
     yourRole:viewerRole?{...viewerRole}:null,
-    yourTasks:game.tasks[viewerId]||[],killCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.killReadyAt||0,yourPowerCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.powerReadyAt||0,taskProgress:game.taskProgress,totalTasks:game.totalTasks,
+    yourTasks:game.tasks[viewerId]||[],yourLives:game.players.find(p=>p.id===viewerId)?.lives??null,killCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.killReadyAt||0,yourPowerCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.powerReadyAt||0,taskProgress:game.taskProgress,totalTasks:game.totalTasks,
     bodies:game.bodies.map(b=>({id:b.id,reported:b.reported})),holograms:(game.holograms||[]).filter(h=>h.expiresAt>now()).map(h=>({id:h.id,x:h.x,y:h.y,ownerId:h.ownerId,path:h.path,createdAt:h.createdAt,expiresAt:h.expiresAt})),
     meeting:game.meeting?{id:game.meeting.id,endsAt:game.meeting.endsAt,submitted:Object.keys(game.meeting.votes).length}:null,
     sabotage:game.sabotage?{type:game.sabotage.type,endsAt:game.sabotage.endsAt,repaired:game.sabotage.repaired}:null,
@@ -185,7 +185,7 @@ export function useRolePower(game,playerId,power,targetId,guessRole){
   }
   if(power==="arrow"){
     if(role!=="Sniper")throw new Error("Ce rôle ne possède pas ce pouvoir.");
-    const candidates=game.players.filter(p=>p.alive&&p.id!==playerId);if(!candidates.length)throw new Error("Aucune cible disponible.");
+    const candidates=game.players.filter(p=>p.alive&&p.id!==playerId&&(game.roles[playerId]?.team!=="evil"||game.roles[p.id]?.team!=="evil"));if(!candidates.length)throw new Error("Aucune cible disponible.");
     const chosen=pick(candidates);event(game,"arrow",{playerId,targetId:chosen.id});return {type:"arrow",targetId:chosen.id,target:chosen.nickname};
   }
   if(power==="guess"){
