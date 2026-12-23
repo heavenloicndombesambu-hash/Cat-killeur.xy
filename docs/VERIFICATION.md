@@ -142,5 +142,5 @@ Le passe affiche une progression sauvegardée dans `battle_pass_progress`, mais 
 - **Mentaliste** : réservé aux parties comptant plus de cinq humains ; peut proposer jusqu'à trois identités par série, sans recharge ; deux erreurs l'éliminent.
 - **Death Note** : élimination à portée étendue, recharge de 90 s.
 - **Voleur** : copie le rôle d'un joueur proche pendant 30 s ; pas de recharge pour utiliser ses pouvoirs copiés.
-- **À valider** : les tests couvrent les nouvelles mécaniques, mais les exécutions GitHub Actions sont encore en cours / à corriger. Les rôles doivent aussi être testés en parties réelles à plusieurs joueurs.
+- **Tests automatiques** : le workflow GitHub Actions du commit `a2dd3ab86d4cbd9c3190b95eaae7aa0076b6feb7` a terminé avec succès (vérification de syntaxe et `npm test`). Les rôles doivent encore être testés en parties réelles à plusieurs joueurs.
 - **Limites connues** : les bots n'exploitent pas encore intelligemment tous les pouvoirs ; l'équilibrage des chances d'attribution et les animations spécifiques à chaque pouvoir restent à approfondir.
