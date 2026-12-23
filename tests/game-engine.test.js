@@ -99,3 +99,32 @@ test("l'Hologramme crée une projection temporaire sans interaction",()=>{
  assert.throws(()=>useRolePower(game,player.id,"hologram"),/rechargé/);
  assert.equal(publicGame(game,player.id).holograms.length,1);
 });
+
+test("le Shérif élimine un méchant mais meurt s'il se trompe",()=>{
+ const game=createGame(room()),sheriff=game.players[0],evil=game.players[1],innocent=game.players[2];
+ game.roles[sheriff.id]={role:"Shérif",team:"good"};
+ game.roles[evil.id]={role:"Tueur classique",team:"evil"};
+ game.roles[innocent.id]={role:"Équipier",team:"good"};
+ sheriff.x=300;sheriff.y=300;evil.x=320;evil.y=300;innocent.x=310;innocent.y=320;
+ const result=eliminatePlayer(game,sheriff.id,evil.id);
+ assert.equal(result.sheriffMistake,undefined);
+ assert.equal(evil.alive,false);
+ const second=createGame(room()),wrong=second.players[0],target=second.players[1];
+ second.roles[wrong.id]={role:"Shérif",team:"good"};
+ second.roles[target.id]={role:"Équipier",team:"good"};
+ wrong.x=300;wrong.y=300;target.x=320;target.y=300;
+ const mistake=eliminatePlayer(second,wrong.id,target.id);
+ assert.equal(mistake.sheriffMistake,true);
+ assert.equal(wrong.alive,false);
+ assert.equal(target.alive,true);
+});
+test("le Juge ne double son vote qu'une seule fois par partie",()=>{
+ const game=createGame(room()),judge=game.players[0],target=game.players[1];
+ game.roles[judge.id]={role:"Juge",team:"good"};
+ game.meeting={id:"meeting-1",startedAt:Date.now(),endsAt:Date.now()+45000,votes:{},skip:[]};
+ vote(game,judge.id,target.id);
+ assert.equal(game.meeting.votes[judge.id].weight,2);
+ game.meeting={id:"meeting-2",startedAt:Date.now(),endsAt:Date.now()+45000,votes:{},skip:[]};
+ vote(game,judge.id,target.id);
+ assert.equal(game.meeting.votes[judge.id].weight,1);
+});
