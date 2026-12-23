@@ -99,3 +99,14 @@ Le passe affiche une progression sauvegardée dans `battle_pass_progress`, mais 
 - **Limite de validation** : le code est poussé sur GitHub, mais les comptes ne peuvent pas encore être testés en production tant que `DATABASE_URL` n'est pas configurée. Aucun compte réel ne doit être créé avant cette étape.
 - **À tester** : migration PostgreSQL sur une vraie base, inscription/connexion/déconnexion sur iPhone, reprise de session après fermeture du navigateur, sauvegarde de profil et achats, deux joueurs humains dans une même partie, fluidité et lisibilité des graphismes en paysage.
 - **À faire** : sprites finaux dessinés par un artiste, animations de rôles et de tâches, effets de particules plus avancés, collision avec les décors, cartes complètes et tests multijoueurs approfondis.
+
+
+## Pouvoirs de rôle — 23 décembre 2026
+
+- **Infirmier — créé** : diagnostic d'un joueur vivant à proximité (220 unités), basé sur les événements récents des 60 dernières secondes. Le diagnostic ne révèle jamais son rôle. Recharge : 45 secondes.
+- **Hologramme — créé** : projection temporaire qui suit un trajet court prédéfini, visible dans le rendu de partie et sans interaction. Durée : 9 secondes. Recharge : 60 secondes.
+- **Protection — existant** : Médecin et Protecteur peuvent protéger une cible proche pendant 20 secondes ; recharge de 60 secondes.
+- **Détective — existant** : inspection proche qui révèle uniquement l'équipe, avec recharge de 35 secondes.
+- **Tests ajoutés** : diagnostic sans révélation de rôle, recharge de l'Infirmier, projection et expiration de l'Hologramme.
+- **À valider** : exécution des nouveaux tests dans GitHub Actions et test réel sur plusieurs clients. Le commit le plus récent n'a pas encore de résultat CI visible.
+- **Déploiement** : Render n'a pas encore affiché de déploiement contenant ces commits ; ces pouvoirs ne sont donc pas annoncés comme disponibles sur le site en ligne.
