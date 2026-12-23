@@ -95,6 +95,7 @@ export function eliminatePlayer(game,playerId,targetId){
   if(attackerRole?.team!=="evil"&&!isSheriff&&!neutralAttacker&&!thiefAttacker)throw new Error("Ton rôle ne permet pas cette élimination.");
   if(game.meeting)throw new Error("Attends la fin du vote.");
   if(attackerRole?.team==="evil"&&game.roles[targetId]?.team==="evil")throw new Error("Tu ne peux pas éliminer un allié.");
+  if(attackerRole?.team==="evil"&&game.roles[targetId]?.team==="evil")throw new Error("Tu ne peux pas éliminer un allié.");
   if((attacker.killReadyAt||0)>nowAt)throw new Error("Action indisponible : attends la fin du délai.");
   const distance=Math.hypot(attacker.x-target.x,attacker.y-target.y);
   const rangeRole=attackerRole?.role==="Voleur"&&attacker.stolenUntil>nowAt?attacker.stolenRole:attackerRole?.role;
