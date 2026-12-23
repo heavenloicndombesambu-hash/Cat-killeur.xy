@@ -89,7 +89,7 @@ export function eliminatePlayer(game,playerId,targetId){
   if(game.status!=="playing"||!attacker||!target||playerId===targetId)throw new Error("Élimination indisponible.");
   const attackerRole=game.roles[playerId];
   const isSheriff=attackerRole?.role==="Shérif"&&attackerRole?.team==="good";
-  if(attackerRole?.team!=="evil"&&!isSheriff)throw new Error("Seuls les méchants et le Shérif peuvent éliminer un joueur.");
+  const neutralAttacker=attackerRole?.team==="neutral"&&["Pélican","Death Note"].includes(attackerRole?.role);\n  const thiefAttacker=attackerRole?.role==="Voleur"&&player.stolenUntil>nowAt&&["Tueur classique","Métamorphe","Ninja","Sniper"].includes(player.stolenRole);\n  if(attackerRole?.team!=="evil"&&!isSheriff&&!neutralAttacker&&!thiefAttacker)throw new Error("Ton rôle ne permet pas cette élimination.");
   if(game.meeting)throw new Error("Attends la fin du vote.");
   const nowAt=now();
   if((attacker.killReadyAt||0)>nowAt)throw new Error("Action indisponible : attends la fin du délai.");
@@ -198,7 +198,7 @@ export function useRolePower(game,playerId,power,targetId,guessRole){
     return {type:"guess",correct,remainingMistakes:Math.max(0,2-(player.guessMistakes||0)),guessesLeft:Math.max(0,3-(player.guessesUsed||0)),target:target.nickname};
   }
   if(power==="steal"){
-    if(role!=="Voleur")throw new Error("Ce rôle ne possède pas ce pouvoir.");
+    if(baseRole!=="Voleur")throw new Error("Ce rôle ne possède pas ce pouvoir.");
     if(distance>180)throw new Error("La cible est trop loin.");
     const stolen=game.roles[target.id]?.role;player.stolenRole=stolen;player.stolenUntil=nowAt+30000;event(game,"steal",{playerId,targetId:target.id,stolenRole:stolen});
     return {type:"steal",target:target.nickname,stolenRole:stolen,expiresAt:player.stolenUntil};
