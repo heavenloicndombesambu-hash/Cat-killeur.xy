@@ -194,8 +194,8 @@ export function useRolePower(game,playerId,power,targetId,guessRole){
   }
   if(power==="guess"){
     if(role!=="Mentaliste")throw new Error("Ce rôle ne possède pas ce pouvoir.");
-    if(distance>250)throw new Error("La cible est trop loin.");
     if((player.guessesUsed||0)>=3)throw new Error("Tu as utilisé tes trois essais.");
+    if(distance>250)throw new Error("La cible est trop loin.");
     if(!Object.values(ROLE_CATALOG).flat().includes(guessRole))throw new Error("Rôle proposé invalide.");
     player.guessesUsed=(player.guessesUsed||0)+1;const correct=game.roles[target.id]?.role===guessRole;
     if(!correct){player.guessMistakes=(player.guessMistakes||0)+1;if(player.guessMistakes>=2){player.alive=false;event(game,"mentalist-failed",{playerId,targetId:target.id});}}
