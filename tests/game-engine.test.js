@@ -224,3 +224,14 @@ test("les méchants ne peuvent pas éliminer leurs alliés",()=>{
  assert.throws(()=>eliminatePlayer(game,a.id,b.id),/allié/);
  assert.equal(b.alive,true);
 });
+
+test("le Mentaliste dispose de trois essais au total",()=>{
+ const game=createGame(room()),p=game.players[0];
+ game.roles[p.id]={role:"Mentaliste",team:"neutral"};p.x=300;p.y=300;
+ for(let i=1;i<=3;i++){const target=game.players[i];game.roles[target.id]={role:"Équipier",team:"good"};target.x=300+i*10;target.y=300;}
+ game.roles[game.players[4].id]={role:"Équipier",team:"good"};
+ game.roles[game.players[5].id]={role:"Tueur classique",team:"evil"};
+ for(let i=1;i<=3;i++)useRolePower(game,p.id,"guess",game.players[i].id,"Équipier");
+ assert.equal(p.guessesUsed,3);
+ assert.throws(()=>useRolePower(game,p.id,"guess",game.players[4].id,"Équipier"),/trois essais/);
+});
