@@ -1,6 +1,6 @@
 # Base de données — comptes et progression
 
-Ce dossier prépare la persistance PostgreSQL de CAT KILLEUR. Le schéma n'est pas encore appliqué à une base de production.
+Ce dossier décrit la persistance PostgreSQL de CAT KILLEUR. Une base Render gratuite temporaire a été créée en région Frankfurt. Son raccordement à `DATABASE_URL` du service reste à finaliser depuis le Dashboard Render.
 
 ## Données prévues
 
@@ -26,8 +26,8 @@ Ce dossier prépare la persistance PostgreSQL de CAT KILLEUR. Le schéma n'est p
 - Créer une base PostgreSQL managée et définir `DATABASE_URL` dans les variables privées du service.
 - Appliquer `schema.sql` avec un outil de migration contrôlé.
 - Les routes déjà préparées couvrent inscription, connexion, déconnexion, profil, changement de pseudo, demandes d'amis, inventaire, achat et équipement de skins. Le passe et l'administration sécurisée restent à implémenter.
-- Tant que la base n'est pas provisionnée et le schéma appliqué, ces routes répondent 503 et aucun compte persistant ne peut être créé. Les salons invités restent temporaires.
+- Tant que `DATABASE_URL` n'est pas défini ou que l'initialisation échoue, ces routes répondent 503 et aucun compte persistant ne peut être créé. Les salons invités restent temporaires.
 
 ## État
 
-Schéma préparé avec 22 skins du catalogue validé et sessions persistantes. API compte, boutique, inventaire et demandes d'amis ajoutée au code. Aucune base n'a été créée ou modifiée, aucun compte n'a été supprimé et le fonctionnement en production n'est pas encore vérifié.
+Schéma préparé avec 22 skins du catalogue validé et sessions persistantes. API compte, boutique, inventaire et demandes d'amis ajoutée au code. Base gratuite Render créée le 23 décembre 2026 ; chaîne de connexion à ajouter au service. Le serveur applique automatiquement le schéma. Aucun compte n'a été supprimé et le fonctionnement réel des inscriptions/connexions reste à tester après raccordement.
