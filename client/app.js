@@ -81,7 +81,37 @@ function drawDesk(ctx,x,y,w=90,h=42){
  ctx.fillStyle="#394b43";ctx.fillRect(x+12,y+h-5,10,9);ctx.fillRect(x+w-22,y+h-5,10,9);
 }
 function drawGameMap(ctx){
- const W=1500,H=1050;
+ const mapName=state.game?.map||"École abandonnée",W=1500,H=1050;
+ if(mapName==="Hôtel cinq étoiles"){
+  ctx.fillStyle="#37394a";ctx.fillRect(0,0,W,H);
+  for(let x=0;x<W;x+=50)for(let y=0;y<H;y+=50){ctx.fillStyle=((x/50+y/50)%2)?"#45475a":"#3d4052";ctx.fillRect(x,y,49,49);}
+  ctx.fillStyle="#b49b69";ctx.fillRect(0,435,W,185);ctx.fillRect(675,0,150,H);
+  drawGameRoom(ctx,70,55,480,330,"SUITE ROYALE","#6e6570");
+  drawGameRoom(ctx,510,55,430,330,"BIBLIOTHÈQUE VIP","#655e6a");
+  drawGameRoom(ctx,950,55,480,330,"RESTAURANT","#665c56");
+  drawGameRoom(ctx,70,670,480,320,"JARDIN INTÉRIEUR","#65785e");
+  drawGameRoom(ctx,510,670,430,320,"ESPACE BIEN-ÊTRE","#6b8790");
+  drawGameRoom(ctx,950,670,480,320,"AQUARIUM","#4d7986");
+  for(const p of [[150,145],[380,145],[150,260],[380,260],[590,140],[800,140],[590,260],[800,260],[1050,150],[1270,150],[1050,260],[1270,260]])drawDesk(ctx,p[0],p[1],90,44);
+  for(const p of [[160,735],[400,735],[160,875],[400,875]]){ctx.fillStyle="#4c7656";ctx.beginPath();ctx.arc(p[0],p[1],34,0,Math.PI*2);ctx.fill();ctx.fillStyle="#b7c98a";ctx.beginPath();ctx.arc(p[0]-7,p[1]-9,13,0,Math.PI*2);ctx.fill();}
+  ctx.fillStyle="#e8d4a0";ctx.font="900 18px system-ui";ctx.textAlign="center";ctx.fillText("GRAND HÔTEL CAT AND COW",750,605);
+  return;
+ }
+ if(mapName==="Monde sous-marin"){
+  ctx.fillStyle="#16485b";ctx.fillRect(0,0,W,H);
+  for(let x=0;x<W;x+=48)for(let y=0;y<H;y+=48){ctx.fillStyle=((x/48+y/48)%2)?"#1b5367":"#174b60";ctx.fillRect(x,y,47,47);ctx.strokeStyle="#8bd8df16";ctx.strokeRect(x,y,47,47);}
+  ctx.fillStyle="#276c7a";ctx.fillRect(0,435,W,185);ctx.fillRect(675,0,150,H);
+  drawGameRoom(ctx,70,55,480,330,"DÔME CORAIL","#3d7780");
+  drawGameRoom(ctx,510,55,430,330,"LABORATOIRE MARIN","#3c7181");
+  drawGameRoom(ctx,950,55,480,330,"CANTINE SOUS-MARINE","#3d7880");
+  drawGameRoom(ctx,70,670,480,320,"RÉCIF LUMINEUX","#2e766e");
+  drawGameRoom(ctx,510,670,430,320,"INFIRMERIE","#447b83");
+  drawGameRoom(ctx,950,670,480,320,"CENTRALE OCÉANIQUE","#346979");
+  for(let i=0;i<24;i++){const x=(i*173)%W,y=(i*97)%H;ctx.strokeStyle="#9de9ed88";ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,5+(i%4)*3,0,Math.PI*2);ctx.stroke();}
+  for(const x of [130,260,390,1080,1210,1340]){ctx.strokeStyle="#72d6a0";ctx.lineWidth=7;ctx.beginPath();ctx.moveTo(x,990);ctx.quadraticCurveTo(x-25,930,x+10,880);ctx.stroke();}
+  ctx.fillStyle="#c7f6f0";ctx.font="900 18px system-ui";ctx.textAlign="center";ctx.fillText("STATION ABYSSALE CAT AND COW",750,605);
+  return;
+ }
  ctx.fillStyle="#526c5d";ctx.fillRect(0,0,W,H);
  for(let x=0;x<W;x+=48)for(let y=0;y<H;y+=48){ctx.fillStyle=((x/48+y/48)%2)?"#597562":"#536e5d";ctx.fillRect(x,y,47,47);ctx.strokeStyle="#ffffff0b";ctx.strokeRect(x,y,47,47);}
  ctx.fillStyle="#c8b994";ctx.fillRect(0,435,W,185);ctx.fillRect(675,0,150,H);
@@ -116,6 +146,16 @@ function drawGameCat(ctx,player,index,time,isMe){
  ctx.fillStyle="#f2fff9";ctx.font="700 12px system-ui";ctx.textAlign="center";ctx.fillText(player.nickname,x===0?0:0,34);
  ctx.restore();
 }
+function drawGameCow(ctx,player,index,time){
+ const x=player.x*1.5,y=player.y*1.5,bob=Math.sin(time/190+index)*2.5,color=gamePalette[index%gamePalette.length];
+ ctx.save();ctx.translate(x,y+bob);ctx.fillStyle="#071a16aa";ctx.beginPath();ctx.ellipse(0,20,23,9,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle=color;ctx.strokeStyle="#203b38";ctx.lineWidth=3;ctx.beginPath();ctx.roundRect(-20,-17,40,34,13);ctx.fill();ctx.stroke();
+ ctx.fillStyle="#f4f1df";ctx.beginPath();ctx.ellipse(-13,-12,7,9,-.35,0,Math.PI*2);ctx.ellipse(13,-12,7,9,.35,0,Math.PI*2);ctx.fill();ctx.stroke();
+ ctx.fillStyle="#f0d7b6";ctx.beginPath();ctx.ellipse(0,7,13,9,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle="#283c36";ctx.beginPath();ctx.arc(-7,-3,2.4,0,Math.PI*2);ctx.arc(7,-3,2.4,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle="#8d5555";ctx.beginPath();ctx.arc(-4,7,1.8,0,Math.PI*2);ctx.arc(4,7,1.8,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle="#f7fff8";ctx.font="700 12px system-ui";ctx.textAlign="center";ctx.fillText(player.nickname,0,35);ctx.restore();
+}
 function drawGameTask(ctx,task,time){
  const positions={"Bibliothèque":[730,220],"Couloir":[750,475],"Cantine":[1190,230],"Cour":[300,820],"Salle humide":[730,830],"Salle 1":[280,210],"Salle 2":[730,180],"Réserve":[1150,820]};
  const point=positions[task.room]||[750,520];ctx.save();ctx.translate(point[0],point[1]);ctx.globalAlpha=task.completed?.35:1;
@@ -134,7 +174,7 @@ function drawGameFrame(time){
  gameCamera.x+=(targetX-gameCamera.x)*.09;gameCamera.y+=(targetY-gameCamera.y)*.09;
  ctx.clearRect(0,0,W,H);ctx.save();ctx.translate(-gameCamera.x,-gameCamera.y);drawGameMap(ctx);
  (game.yourTasks||[]).forEach(task=>drawGameTask(ctx,task,time));
- game.players.filter(p=>p.alive).forEach((p,i)=>drawGameCat(ctx,p,i,time,p.id===state.playerId));
+ game.players.filter(p=>p.alive).forEach((p,i)=>{if(p.id!==state.playerId&&i%3===1)drawGameCow(ctx,p,i,time);else drawGameCat(ctx,p,i,time,p.id===state.playerId);});
  ctx.restore();
  if(game.sabotage){ctx.fillStyle="#101b1bcc";ctx.fillRect(0,0,W,H);ctx.fillStyle="#ffcf77";ctx.font="900 22px system-ui";ctx.textAlign="center";ctx.fillText("SABOTAGE EN COURS",W/2,45);}
  drawGameMinimap(game);gameAnimationFrame=requestAnimationFrame(drawGameFrame);
