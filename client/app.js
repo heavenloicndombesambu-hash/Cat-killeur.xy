@@ -3,7 +3,7 @@ const state={nickname:localStorage.getItem("cat-killeur-nickname")||"Invité",ro
 document.querySelector("#profile-name").textContent=state.nickname;
 function notify(message){toast.textContent=message;toast.classList.add("show");clearTimeout(notify.timer);notify.timer=setTimeout(()=>toast.classList.remove("show"),2800);}
 async function api(url,options={}){const response=await fetch(url,{cache:"no-store",...options,headers:{"Content-Type":"application/json",...(options.headers||{})}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Une erreur est survenue.");return data;}
-function setScreen(name,heading,label,html){if(gameAnimationFrame){cancelAnimationFrame(gameAnimationFrame);gameAnimationFrame=0;}gameCanvas=null;gameContext=null;if(gameMoveHold){clearInterval(gameMoveHold);gameMoveHold=null;}if(state.lobbyPoll){clearInterval(state.lobbyPoll);state.lobbyPoll=null;}if(state.liveStream){state.liveStream.close();state.liveStream=null;}title.textContent=heading;eyebrow.textContent=label;view.innerHTML=html;document.querySelectorAll(".nav-button").forEach(button=>button.classList.toggle("active",button.dataset.action===name));}
+function setScreen(name,heading,label,html){if(typeof gameRenderFrame!=="undefined"&&gameRenderFrame){cancelAnimationFrame(gameRenderFrame);gameRenderFrame=0;}gameRenderCanvas=null;if(state.lobbyPoll){clearInterval(state.lobbyPoll);state.lobbyPoll=null;}if(state.liveStream){state.liveStream.close();state.liveStream=null;}title.textContent=heading;eyebrow.textContent=label;view.innerHTML=html;document.querySelectorAll(".nav-button").forEach(button=>button.classList.toggle("active",button.dataset.action===name));}
 function authScreen(){
  setScreen("profile","Bienvenue dans CAT KILLEUR","COMPTE OBLIGATOIRE");
  view.innerHTML='<div class="auth-welcome"><div class="auth-mascots" aria-hidden="true"><span class="auth-cat">🐱</span><span class="auth-cow">🐮</span><span class="auth-star">✦</span></div><span class="card-kicker">CAT AND COW · IDENTITÉ DU JOUEUR</span><h2>Ton aventure commence ici.</h2><p>Connecte-toi ou crée ton compte pour accéder au jeu. Ta progression, tes skins et tes Cataris seront liés à ton compte.</p><div class="auth-columns"><form id="login-form" class="auth-form"><h3>J’ai déjà un compte</h3><div class="field"><label for="login-username">PSEUDO</label><input id="login-username" name="username" required autocomplete="username"></div><div class="field"><label for="login-password">MOT DE PASSE</label><input id="login-password" name="password" type="password" required autocomplete="current-password"></div><button class="action-button" type="submit">SE CONNECTER →</button></form><form id="register-form" class="auth-form"><h3>Nouveau joueur</h3><div class="field"><label for="register-username">CHOISIS TON PSEUDO</label><input id="register-username" name="username" maxlength="18" minlength="3" required autocomplete="username"></div><div class="field"><label for="register-password">MOT DE PASSE · 10 CARACTÈRES MINIMUM</label><input id="register-password" name="password" type="password" minlength="10" maxlength="128" required autocomplete="new-password"></div><button class="action-button" type="submit">CRÉER MON COMPTE →</button></form></div><p class="notice-box auth-note">Compte personnel · mot de passe protégé · progression synchronisée avec le serveur.</p></div>';
@@ -64,136 +64,12 @@ function lobbyScreen(room){state.room=room;setScreen("play","Salon "+room.code,"
 
 async function startOnlineGame(){if(!state.room||!state.playerToken)return;try{const data=await api("/api/rooms/"+state.room.code+"/start",{method:"POST",body:JSON.stringify({playerId:state.playerId,playerToken:state.playerToken})});state.game=data.game;renderOnlineGame(data.game);}catch(error){notify(error.message);}}
 async function loadLiveGame(){if(!state.room||!state.playerToken)return;try{const data=await api("/api/rooms/"+state.room.code+"/game?playerId="+encodeURIComponent(state.playerId)+"&playerToken="+encodeURIComponent(state.playerToken));state.game=data.game;if(document.querySelector("#game-live"))renderOnlineGame(data.game);}catch(error){notify(error.message);}}
-let gameCanvas=null,gameContext=null,gameAnimationFrame=0,gameCamera={x:0,y:0},gameMoveHold=null;
-const gamePalette=["#38d9bd","#f0b65f","#a68cff","#ff8295","#74b6ff","#d5a5f2","#a4d47c","#f18d54"];
-function drawGameRoom(ctx,x,y,w,h,label,variant){
- ctx.fillStyle=variant||"#b5a98b";ctx.fillRect(x,y,w,h);
- ctx.fillStyle="#d7c8a4";for(let gx=x+12;gx<x+w-8;gx+=46)for(let gy=y+12;gy<y+h-8;gy+=42){ctx.fillRect(gx,gy,1,1);}
- ctx.lineWidth=15;ctx.strokeStyle="#263b38";ctx.strokeRect(x,y,w,h);
- ctx.lineWidth=3;ctx.strokeStyle="#789087";ctx.strokeRect(x+8,y+8,w-16,h-16);
- ctx.fillStyle="#203c39";ctx.font="900 19px system-ui";ctx.textAlign="left";ctx.fillText(label,x+20,y+30);
- ctx.fillStyle="#dce8d9";ctx.fillRect(x+22,y+42,Math.min(w-44,100),4);
-}
-function drawDesk(ctx,x,y,w=90,h=42){
- ctx.fillStyle="#0003";ctx.fillRect(x+5,y+7,w,h);
- ctx.fillStyle="#79583f";ctx.fillRect(x,y,w,h);
- ctx.fillStyle="#b88c60";ctx.fillRect(x+4,y+4,w-8,h-8);
- ctx.fillStyle="#394b43";ctx.fillRect(x+12,y+h-5,10,9);ctx.fillRect(x+w-22,y+h-5,10,9);
-}
-function drawGameMap(ctx){
- const mapName=state.game?.map||"École abandonnée",W=1500,H=1050;
- if(mapName==="Hôtel cinq étoiles"){
-  ctx.fillStyle="#37394a";ctx.fillRect(0,0,W,H);
-  for(let x=0;x<W;x+=50)for(let y=0;y<H;y+=50){ctx.fillStyle=((x/50+y/50)%2)?"#45475a":"#3d4052";ctx.fillRect(x,y,49,49);}
-  ctx.fillStyle="#b49b69";ctx.fillRect(0,435,W,185);ctx.fillRect(675,0,150,H);
-  drawGameRoom(ctx,70,55,480,330,"SUITE ROYALE","#6e6570");
-  drawGameRoom(ctx,510,55,430,330,"BIBLIOTHÈQUE VIP","#655e6a");
-  drawGameRoom(ctx,950,55,480,330,"RESTAURANT","#665c56");
-  drawGameRoom(ctx,70,670,480,320,"JARDIN INTÉRIEUR","#65785e");
-  drawGameRoom(ctx,510,670,430,320,"ESPACE BIEN-ÊTRE","#6b8790");
-  drawGameRoom(ctx,950,670,480,320,"AQUARIUM","#4d7986");
-  for(const p of [[150,145],[380,145],[150,260],[380,260],[590,140],[800,140],[590,260],[800,260],[1050,150],[1270,150],[1050,260],[1270,260]])drawDesk(ctx,p[0],p[1],90,44);
-  for(const p of [[160,735],[400,735],[160,875],[400,875]]){ctx.fillStyle="#4c7656";ctx.beginPath();ctx.arc(p[0],p[1],34,0,Math.PI*2);ctx.fill();ctx.fillStyle="#b7c98a";ctx.beginPath();ctx.arc(p[0]-7,p[1]-9,13,0,Math.PI*2);ctx.fill();}
-  ctx.fillStyle="#e8d4a0";ctx.font="900 18px system-ui";ctx.textAlign="center";ctx.fillText("GRAND HÔTEL CAT AND COW",750,605);
-  return;
- }
- if(mapName==="Monde sous-marin"){
-  ctx.fillStyle="#16485b";ctx.fillRect(0,0,W,H);
-  for(let x=0;x<W;x+=48)for(let y=0;y<H;y+=48){ctx.fillStyle=((x/48+y/48)%2)?"#1b5367":"#174b60";ctx.fillRect(x,y,47,47);ctx.strokeStyle="#8bd8df16";ctx.strokeRect(x,y,47,47);}
-  ctx.fillStyle="#276c7a";ctx.fillRect(0,435,W,185);ctx.fillRect(675,0,150,H);
-  drawGameRoom(ctx,70,55,480,330,"DÔME CORAIL","#3d7780");
-  drawGameRoom(ctx,510,55,430,330,"LABORATOIRE MARIN","#3c7181");
-  drawGameRoom(ctx,950,55,480,330,"CANTINE SOUS-MARINE","#3d7880");
-  drawGameRoom(ctx,70,670,480,320,"RÉCIF LUMINEUX","#2e766e");
-  drawGameRoom(ctx,510,670,430,320,"INFIRMERIE","#447b83");
-  drawGameRoom(ctx,950,670,480,320,"CENTRALE OCÉANIQUE","#346979");
-  for(let i=0;i<24;i++){const x=(i*173)%W,y=(i*97)%H;ctx.strokeStyle="#9de9ed88";ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,5+(i%4)*3,0,Math.PI*2);ctx.stroke();}
-  for(const x of [130,260,390,1080,1210,1340]){ctx.strokeStyle="#72d6a0";ctx.lineWidth=7;ctx.beginPath();ctx.moveTo(x,990);ctx.quadraticCurveTo(x-25,930,x+10,880);ctx.stroke();}
-  ctx.fillStyle="#c7f6f0";ctx.font="900 18px system-ui";ctx.textAlign="center";ctx.fillText("STATION ABYSSALE CAT AND COW",750,605);
-  return;
- }
- ctx.fillStyle="#526c5d";ctx.fillRect(0,0,W,H);
- for(let x=0;x<W;x+=48)for(let y=0;y<H;y+=48){ctx.fillStyle=((x/48+y/48)%2)?"#597562":"#536e5d";ctx.fillRect(x,y,47,47);ctx.strokeStyle="#ffffff0b";ctx.strokeRect(x,y,47,47);}
- ctx.fillStyle="#c8b994";ctx.fillRect(0,435,W,185);ctx.fillRect(675,0,150,H);
- ctx.fillStyle="#d8c8a6";ctx.fillRect(0,515,W,24);ctx.fillRect(735,0,28,H);
- ctx.strokeStyle="#8d8a70";ctx.lineWidth=3;for(let x=0;x<W;x+=80){ctx.beginPath();ctx.moveTo(x,435);ctx.lineTo(x,620);ctx.stroke();}
- for(let y=0;y<H;y+=80){ctx.beginPath();ctx.moveTo(675,y);ctx.lineTo(825,y);ctx.stroke();}
- drawGameRoom(ctx,70,55,480,330,"SALLE DE CLASSE","#b9aa89");
- drawGameRoom(ctx,510,55,430,330,"BIBLIOTHÈQUE","#b8b49a");
- drawGameRoom(ctx,950,55,480,330,"CANTINE","#b8a88a");
- drawGameRoom(ctx,70,670,480,320,"COUR CENTRALE","#799a78");
- drawGameRoom(ctx,510,670,430,320,"INFIRMERIE","#b4c6b5");
- drawGameRoom(ctx,950,670,480,320,"LABORATOIRE","#a7b6b0");
- for(const p of [[135,135],[330,135],[135,245],[330,245],[580,135],[780,135],[580,245],[780,245],[1025,145],[1240,145],[1025,260],[1240,260]])drawDesk(ctx,p[0],p[1],88,40);
- for(const p of [[130,735],[410,735],[130,875],[410,875]]){ctx.fillStyle="#47724e";ctx.beginPath();ctx.arc(p[0],p[1],35,0,Math.PI*2);ctx.fill();ctx.fillStyle="#9fbd82";ctx.beginPath();ctx.arc(p[0]-8,p[1]-10,15,0,Math.PI*2);ctx.fill();}
- for(const p of [[590,760],[790,760],[590,875],[790,875]]){ctx.fillStyle="#e7eee6";ctx.fillRect(p[0],p[1],95,35);ctx.fillStyle="#77b5ad";ctx.fillRect(p[0]+8,p[1]+7,79,21);}
- for(const p of [[1040,745],[1240,745],[1040,875],[1240,875]]){ctx.fillStyle="#42665c";ctx.fillRect(p[0],p[1],100,70);ctx.fillStyle="#75a99b";ctx.fillRect(p[0]+10,p[1]+10,80,50);}
- for(let i=0;i<8;i++){const x=90+i*185;ctx.fillStyle="#e7d8b8";ctx.fillRect(x,485,80,8);ctx.fillStyle="#9a8663";ctx.fillRect(x+8,476,10,26);ctx.fillRect(x+62,476,10,26);}
- ctx.fillStyle="#e7f2e7";ctx.font="900 15px system-ui";ctx.textAlign="center";ctx.fillText("CAT AND COW · CAMPUS",750,605);
-}
-function drawGameCat(ctx,player,index,time,isMe){
- const x=player.x*1.5,y=player.y*1.5,bob=Math.sin(time/170+index)*3,tail=Math.sin(time/125+index)*.45;
- const color=gamePalette[index%gamePalette.length];
- ctx.save();ctx.translate(x,y+bob);
- ctx.fillStyle="#071a16aa";ctx.beginPath();ctx.ellipse(0,20,22,9,0,0,Math.PI*2);ctx.fill();
- ctx.save();ctx.rotate(tail);ctx.strokeStyle=color;ctx.lineWidth=8;ctx.lineCap="round";ctx.beginPath();ctx.moveTo(13,5);ctx.quadraticCurveTo(35,-2,25,-20);ctx.stroke();ctx.restore();
- ctx.fillStyle=color;ctx.strokeStyle=isMe?"#edfff8":"#203b38";ctx.lineWidth=isMe?4:3;
- ctx.beginPath();ctx.moveTo(-17,-10);ctx.lineTo(-16,-28);ctx.lineTo(-3,-18);ctx.quadraticCurveTo(0,-23,4,-18);ctx.lineTo(17,-28);ctx.lineTo(18,-8);ctx.quadraticCurveTo(25,5,15,15);ctx.quadraticCurveTo(0,24,-15,14);ctx.quadraticCurveTo(-24,4,-17,-10);ctx.closePath();ctx.fill();ctx.stroke();
- ctx.fillStyle="#f8fff8";ctx.beginPath();ctx.ellipse(-7,-3,3,4,0,0,Math.PI*2);ctx.ellipse(7,-3,3,4,0,0,Math.PI*2);ctx.fill();
- ctx.fillStyle="#17342e";ctx.beginPath();ctx.arc(-7,-3,1.3,0,Math.PI*2);ctx.arc(7,-3,1.3,0,Math.PI*2);ctx.fill();
- ctx.fillStyle="#f6a4ad";ctx.beginPath();ctx.arc(0,5,2.4,0,Math.PI*2);ctx.fill();
- ctx.strokeStyle="#effff6";ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(-4,7);ctx.lineTo(-14,9);ctx.moveTo(4,7);ctx.lineTo(14,9);ctx.stroke();
- ctx.fillStyle="#f2fff9";ctx.font="700 12px system-ui";ctx.textAlign="center";ctx.fillText(player.nickname,x===0?0:0,34);
- ctx.restore();
-}
-function drawGameCow(ctx,player,index,time){
- const x=player.x*1.5,y=player.y*1.5,bob=Math.sin(time/190+index)*2.5,color=gamePalette[index%gamePalette.length];
- ctx.save();ctx.translate(x,y+bob);ctx.fillStyle="#071a16aa";ctx.beginPath();ctx.ellipse(0,20,23,9,0,0,Math.PI*2);ctx.fill();
- ctx.fillStyle=color;ctx.strokeStyle="#203b38";ctx.lineWidth=3;ctx.beginPath();ctx.roundRect(-20,-17,40,34,13);ctx.fill();ctx.stroke();
- ctx.fillStyle="#f4f1df";ctx.beginPath();ctx.ellipse(-13,-12,7,9,-.35,0,Math.PI*2);ctx.ellipse(13,-12,7,9,.35,0,Math.PI*2);ctx.fill();ctx.stroke();
- ctx.fillStyle="#f0d7b6";ctx.beginPath();ctx.ellipse(0,7,13,9,0,0,Math.PI*2);ctx.fill();
- ctx.fillStyle="#283c36";ctx.beginPath();ctx.arc(-7,-3,2.4,0,Math.PI*2);ctx.arc(7,-3,2.4,0,Math.PI*2);ctx.fill();
- ctx.fillStyle="#8d5555";ctx.beginPath();ctx.arc(-4,7,1.8,0,Math.PI*2);ctx.arc(4,7,1.8,0,Math.PI*2);ctx.fill();
- ctx.fillStyle="#f7fff8";ctx.font="700 12px system-ui";ctx.textAlign="center";ctx.fillText(player.nickname,0,35);ctx.restore();
-}
-function drawGameTask(ctx,task,time){
- const positions={"Bibliothèque":[730,220],"Couloir":[750,475],"Cantine":[1190,230],"Cour":[300,820],"Salle humide":[730,830],"Salle 1":[280,210],"Salle 2":[730,180],"Réserve":[1150,820]};
- const point=positions[task.room]||[750,520];ctx.save();ctx.translate(point[0],point[1]);ctx.globalAlpha=task.completed?.35:1;
- const pulse=3+Math.sin(time/220)*2;ctx.fillStyle="#ffd36c44";ctx.beginPath();ctx.arc(0,0,18+pulse,0,Math.PI*2);ctx.fill();ctx.fillStyle=task.completed?"#a8c3ad":"#ffd36c";ctx.strokeStyle="#3e4432";ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,10,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle="#253d35";ctx.font="900 12px system-ui";ctx.textAlign="center";ctx.fillText(task.completed?"✓":"!",0,4);ctx.restore();
-}
-function drawGameMinimap(game){
- const map=document.querySelector("#game-minimap");if(!map)return;const ctx=map.getContext("2d");ctx.clearRect(0,0,map.width,map.height);ctx.fillStyle="#1d3933";ctx.fillRect(0,0,map.width,map.height);
- ctx.fillStyle="#c5b794";ctx.fillRect(0,44,map.width,22);ctx.fillRect(75,0,18,map.height);
- game.players.filter(p=>p.alive).forEach((p,i)=>{ctx.fillStyle=p.id===state.playerId?"#54e2c2":gamePalette[i%gamePalette.length];ctx.beginPath();ctx.arc(p.x/1000*map.width,p.y/700*map.height,3.8,0,Math.PI*2);ctx.fill();});
-}
-function drawGameFrame(time){
- if(!gameCanvas||!gameContext||!state.game)return;
- const ctx=gameContext,game=state.game,W=gameCanvas.width,H=gameCanvas.height;
- const me=game.players.find(p=>p.id===state.playerId)||game.players[0];
- const targetX=Math.max(0,Math.min(500,me.x*1.5-W/2)),targetY=Math.max(0,Math.min(430,me.y*1.5-H/2));
- gameCamera.x+=(targetX-gameCamera.x)*.09;gameCamera.y+=(targetY-gameCamera.y)*.09;
- ctx.clearRect(0,0,W,H);ctx.save();ctx.translate(-gameCamera.x,-gameCamera.y);drawGameMap(ctx);
- (game.yourTasks||[]).forEach(task=>drawGameTask(ctx,task,time));
- game.players.filter(p=>p.alive).forEach((p,i)=>{if(p.id!==state.playerId&&i%3===1)drawGameCow(ctx,p,i,time);else drawGameCat(ctx,p,i,time,p.id===state.playerId);});
- ctx.restore();
- if(game.sabotage){ctx.fillStyle="#101b1bcc";ctx.fillRect(0,0,W,H);ctx.fillStyle="#ffcf77";ctx.font="900 22px system-ui";ctx.textAlign="center";ctx.fillText("SABOTAGE EN COURS",W/2,45);}
- drawGameMinimap(game);gameAnimationFrame=requestAnimationFrame(drawGameFrame);
-}
-let gameRenderFrame=0,gameRenderCanvas=null,gameRenderContext=null,gameVisualPlayers=new Map();
 function drawCat(ctx,x,y,color="#31d8bd",accent="#eafff8",phase=0,isSelf=false){ctx.save();ctx.translate(x,y+Math.sin(phase)*2);ctx.fillStyle="#0006";ctx.beginPath();ctx.ellipse(0,20,19,7,0,0,Math.PI*2);ctx.fill();ctx.shadowColor=isSelf?"#61ffe0":"#071b1a";ctx.shadowBlur=isSelf?18:7;ctx.fillStyle=color;ctx.strokeStyle=accent;ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(-14,-9);ctx.lineTo(-17,-24);ctx.quadraticCurveTo(-16,-28,-11,-24);ctx.lineTo(-4,-17);ctx.quadraticCurveTo(0,-19,4,-17);ctx.lineTo(11,-24);ctx.quadraticCurveTo(16,-28,17,-24);ctx.lineTo(14,-8);ctx.quadraticCurveTo(19,1,13,13);ctx.quadraticCurveTo(0,20,-13,13);ctx.quadraticCurveTo(-19,1,-14,-9);ctx.closePath();ctx.fill();ctx.stroke();ctx.shadowBlur=0;ctx.fillStyle="#153a38";ctx.beginPath();ctx.roundRect(-12,-7,24,13,6);ctx.fill();ctx.fillStyle="#f5fffb";ctx.beginPath();ctx.ellipse(-5,-1,2.4,3.2,0,0,Math.PI*2);ctx.ellipse(5,-1,2.4,3.2,0,0,Math.PI*2);ctx.fill();ctx.fillStyle="#183a36";ctx.beginPath();ctx.arc(0,6,2,0,Math.PI);ctx.fill();ctx.restore();}
 function drawGameMap(ctx,time){const w=1000,h=700;ctx.fillStyle="#233f39";ctx.fillRect(0,0,w,h);const floor=ctx.createLinearGradient(0,0,w,h);floor.addColorStop(0,"#46745d");floor.addColorStop(.55,"#345f4d");floor.addColorStop(1,"#254a41");ctx.fillStyle=floor;ctx.fillRect(0,0,w,h);for(let y=16;y<h;y+=34)for(let x=14;x<w;x+=34){ctx.fillStyle=((x+y)%3)?"#ffffff09":"#0b2a2110";ctx.beginPath();ctx.arc(x,y,1.3,0,Math.PI*2);ctx.fill();}ctx.fillStyle="#b8a47f";ctx.fillRect(0,315,w,70);ctx.fillRect(465,0,70,h);ctx.fillStyle="#d4c19b";ctx.fillRect(0,343,w,14);ctx.fillRect(493,0,14,h);const rooms=[{x:30,y:30,w:250,h:210,n:"SALLE A",c:"#567d70"},{x:720,y:30,w:250,h:210,n:"SALLE B",c:"#6c8171"},{x:30,y:455,w:250,h:210,n:"SALLE C",c:"#6c7869"},{x:720,y:455,w:250,h:210,n:"SALLE D",c:"#53786b"}];for(const r of rooms){ctx.fillStyle="#142e2b";ctx.fillRect(r.x,r.y,r.w,r.h);ctx.fillStyle=r.c;ctx.fillRect(r.x+7,r.y+7,r.w-14,r.h-14);ctx.fillStyle="#203d37";ctx.fillRect(r.x+18,r.y+18,r.w-36,r.h-36);ctx.strokeStyle="#b5d1b7";ctx.lineWidth=3;ctx.strokeRect(r.x+18,r.y+18,r.w-36,r.h-36);ctx.fillStyle="#d9e8d7";ctx.font="800 13px system-ui";ctx.textAlign="center";ctx.fillText(r.n,r.x+r.w/2,r.y+38);ctx.fillStyle="#8ab29a";for(let i=0;i<3;i++){ctx.fillRect(r.x+42+i*58,r.y+72,35,22);ctx.fillRect(r.x+42+i*58,r.y+112,35,22);}}ctx.fillStyle="#1d3934";ctx.fillRect(390,260,220,180);ctx.fillStyle="#587e70";ctx.fillRect(400,270,200,160);ctx.fillStyle="#254b45";ctx.beginPath();ctx.ellipse(500,350,68,43,0,0,Math.PI*2);ctx.fill();ctx.fillStyle="#5bb7b0";ctx.beginPath();ctx.ellipse(500,350,53,31,0,0,Math.PI*2);ctx.fill();ctx.fillStyle="#d9fff3";ctx.globalAlpha=.6+.2*Math.sin(time/500);ctx.beginPath();ctx.arc(500,350,7,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;for(const [x,y] of [[315,90],[680,100],[320,590],[680,585],[900,350],[100,350]]){ctx.fillStyle="#254b3b";ctx.beginPath();ctx.arc(x,y,17,0,Math.PI*2);ctx.fill();ctx.fillStyle="#7cae79";ctx.beginPath();ctx.arc(x-4,y-6,9,0,Math.PI*2);ctx.fill();ctx.fillStyle="#a6c58b";ctx.beginPath();ctx.arc(x+5,y-2,5,0,Math.PI*2);ctx.fill();}ctx.fillStyle="#e1d1ac";ctx.font="900 12px system-ui";ctx.textAlign="center";ctx.fillText("COUR CENTRALE",500,305);}
 function drawOnlineWorld(time){if(!gameRenderCanvas||!state.game)return;const ctx=gameRenderContext,w=gameRenderCanvas.width,h=gameRenderCanvas.height,game=state.game;ctx.clearRect(0,0,w,h);const me=game.players.find(p=>p.id===state.playerId),camX=Math.max(0,Math.min(1000-w,(me?.x??500)-w/2)),camY=Math.max(0,Math.min(700-h,(me?.y??350)-h/2));ctx.save();ctx.translate(-camX,-camY);drawGameMap(ctx,time);for(const p of game.players){let visual=gameVisualPlayers.get(p.id);if(!visual){visual={x:p.x,y:p.y};gameVisualPlayers.set(p.id,visual);}visual.x+=(p.x-visual.x)*.22;visual.y+=(p.y-visual.y)*.22;if(!p.alive)continue;const palette=p.id===state.playerId?["#2bd8bd","#eafff8"]:p.isBot?["#e6b76b","#fff0cb"]:["#8b9cf2","#edf0ff"];drawCat(ctx,visual.x,visual.y,palette[0],palette[1],time/180+(p.id.length%7),p.id===state.playerId);ctx.fillStyle="#081b19";ctx.font="700 11px system-ui";ctx.textAlign="center";ctx.fillText(p.nickname,visual.x,visual.y-31);if(p.id===state.playerId){ctx.strokeStyle="#a5ffea";ctx.lineWidth=2;ctx.globalAlpha=.7;ctx.beginPath();ctx.arc(visual.x,visual.y,27+Math.sin(time/160)*2,0,Math.PI*2);ctx.stroke();ctx.globalAlpha=1;}}ctx.restore();const vignette=ctx.createRadialGradient(w/2,h/2,Math.min(w,h)*.2,w/2,h/2,Math.max(w,h)*.72);vignette.addColorStop(0,"#071b1900");vignette.addColorStop(1,"#071b195c");ctx.fillStyle=vignette;ctx.fillRect(0,0,w,h);if(game.sabotage?.type==="electricite"){ctx.fillStyle="#07131bcc";ctx.fillRect(0,0,w,h);ctx.fillStyle="#fff0b0";ctx.font="900 14px system-ui";ctx.textAlign="center";ctx.fillText("PANNE ÉLECTRIQUE",w/2,28);}gameRenderFrame=requestAnimationFrame(drawOnlineWorld);}
 function renderOnlineGame(game){state.game=game;setScreen("play","CAT KILLEUR · PARTIE","PARTIE EN LIGNE / "+game.map);const role=game.yourRole||{role:"Inconnu",team:"unknown"},teamLabel=role.team==="good"?"GENTILS":role.team==="evil"?"MÉCHANTS":"NEUTRE";view.innerHTML='<div id="game-live" class="live-game"><div class="live-hud"><div><span class="live-kicker">IDENTITÉ SECRÈTE</span><b>TON RÔLE : '+escapeHtml(role.role)+'</b></div><span class="team-pill '+escapeHtml(role.team)+'">'+teamLabel+'</span><div class="live-progress"><span>TÂCHES</span><b>'+game.taskProgress+' / '+game.totalTasks+'</b></div></div><div class="live-stage"><canvas id="game-world" width="760" height="520" aria-label="Carte de jeu vue de dessus avec personnages animés"></canvas><div class="live-map-label">'+escapeHtml(game.map)+'</div><div class="live-player-count">'+game.players.filter(p=>p.alive).length+' JOUEURS EN VIE</div></div><div class="live-controls"><button data-game-move="up" aria-label="Monter">▲</button><div><button data-game-move="left" aria-label="Gauche">◀</button><button data-game-move="down" aria-label="Descendre">▼</button><button data-game-move="right" aria-label="Droite">▶</button></div><span>MAINTIENS POUR MARCHER</span></div><div class="live-actions">'+(game.status==="finished"?'<h2>Partie terminée : '+(game.winner==="good"?"Victoire des gentils":"Victoire des méchants")+'</h2>':'')+(game.yourTasks.length?'<h3>TES OBJECTIFS</h3>'+game.yourTasks.map(t=>'<div class="friend-row"><span>'+escapeHtml(t.name)+' · '+escapeHtml(t.room)+'</span><button class="action-button" data-game-task="'+escapeHtml(t.id)+'" '+(t.completed?'disabled':'')+'>'+(t.completed?'TERMINÉE':'TERMINER')+'</button></div>').join(''):'')+(role.team==="evil"&&game.status==="playing"?'<h3>ACTIONS DE SABOTAGE</h3><button class="action-button muted" data-game-sabotage="electricite">COUPER LA LUMIÈRE</button><button class="action-button muted" data-game-sabotage="cantine">SABOTER LA CANTINE</button>':'')+(game.sabotage&&role.team!=="evil"?'<button class="action-button" data-game-repair="1">RÉPARER LE SABOTAGE</button>':'')+(game.bodies.length?'<h3>ALERTES</h3>'+game.bodies.filter(b=>!b.reported).map(b=>'<button class="action-button muted" data-game-report="'+escapeHtml(b.id)+'">SIGNALER UN CORPS</button>').join(''):'')+(game.meeting?'<h3>VOTE</h3>'+game.players.filter(p=>p.alive).map(p=>'<button class="action-button muted" data-game-vote="'+escapeHtml(p.id)+'">'+escapeHtml(p.nickname)+'</button>').join('')+'<button class="action-button muted" data-game-vote="skip">PASSER</button>':'')+'<p class="notice-box">Les déplacements sont validés par le serveur. Les personnages sont animés et la caméra suit ton chat.</p><button class="action-button muted" data-action="leave-room">QUITTER LA PARTIE</button></div></div>';gameRenderCanvas=document.querySelector("#game-world");gameRenderContext=gameRenderCanvas.getContext("2d");gameVisualPlayers.clear();if(gameRenderFrame)cancelAnimationFrame(gameRenderFrame);gameRenderFrame=requestAnimationFrame(drawOnlineWorld);if(state.room&&state.playerToken){const url="/api/rooms/"+state.room.code+"/stream?playerId="+encodeURIComponent(state.playerId)+"&playerToken="+encodeURIComponent(state.playerToken);state.liveStream=new EventSource(url);state.liveStream.addEventListener("game",()=>loadLiveGame());}}
 async function gameMove(direction){const p=state.game?.players.find(item=>item.id===state.playerId);if(!p)return;const delta={up:[0,-22],down:[0,22],left:[-22,0],right:[22,0]}[direction];if(delta)await gameAction("move",{x:Math.max(0,Math.min(1000,p.x+delta[0])),y:Math.max(0,Math.min(700,p.y+delta[1]))});}
 async function gameAction(action,payload={}){if(!state.room||!state.playerToken)return;try{const data=await api("/api/rooms/"+state.room.code+"/game/"+action,{method:"POST",body:JSON.stringify({playerId:state.playerId,playerToken:state.playerToken,...payload})});if(action==="move"){state.game=data.game;return;}renderOnlineGame(data.game);}catch(error){notify(error.message);}}
- state.game=game;setScreen("play","CAT KILLEUR · PARTIE","PARTIE EN LIGNE / "+game.map);
- const role=game.yourRole||{role:"Inconnu",team:"unknown"},teamLabel=role.team==="good"?"GENTILS":role.team==="evil"?"MÉCHANTS":"NEUTRE";
- const players=game.players.map((p,i)=>'<div class="game-player-row"><span class="game-player-dot" style="--player-color:'+gamePalette[i%gamePalette.length]+'"></span><span>'+escapeHtml(p.nickname)+'</span><small>'+(p.isBot?"BOT":"JOUEUR")+'</small>'+(p.alive?"":"<b>ÉLIMINÉ</b>")+'</div>').join("");
- const tasks=(game.yourTasks||[]).map(t=>'<div class="game-task-row"><span class="task-check">'+(t.completed?"✓":"✦")+'</span><span>'+escapeHtml(t.name)+'<small>'+escapeHtml(t.room)+'</small></span><button class="action-button" data-game-task="'+escapeHtml(t.id)+'" '+(t.completed?'disabled':'')+'>'+(t.completed?'FAIT':'FAIRE')+'</button></div>').join("");
- view.innerHTML='<div id="game-live" class="game-live-shell"><div class="game-top-hud"><div><span class="game-kicker">TON RÔLE</span><strong>'+escapeHtml(role.role)+'</strong><small class="team-'+role.team+'">'+teamLabel+'</small></div><div class="game-task-progress"><span>OBJECTIFS DE L’ÉQUIPE</span><strong>'+game.taskProgress+' / '+game.totalTasks+'</strong><div><i style="width:'+Math.min(100,game.taskProgress/Math.max(1,game.totalTasks)*100)+'%"></i></div></div><div class="game-round-state">'+(game.sabotage?'<b>ALERTE</b>':'PARTIE EN COURS')+'</div></div><div class="game-layout"><section class="game-stage"><canvas id="game-world" width="1000" height="620" aria-label="Carte de CAT KILLEUR vue de dessus"></canvas><div class="game-map-label">'+escapeHtml(game.map)+' · CAMPUS CAT AND COW</div><canvas id="game-minimap" width="170" height="110" aria-label="Mini-carte"></canvas><div class="game-controls"><button type="button" data-game-move="up" aria-label="Avancer">▲</button><div><button type="button" data-game-move="left" aria-label="Aller à gauche">◀</button><button type="button" data-game-move="down" aria-label="Reculer">▼</button><button type="button" data-game-move="right" aria-label="Aller à droite">▶</button></div></div></section><aside class="game-side-panel"><section><h3>ÉQUIPE · '+game.players.filter(p=>p.alive).length+' EN JEU</h3><div class="game-player-list">'+players+'</div></section><section><h3>TES OBJECTIFS</h3><div class="game-task-list">'+(tasks||'<p class="game-empty">Aucune tâche assignée.</p>')+'</div></section>'+(role.team==="evil"&&game.status==="playing"?'<section><h3>ACTIONS</h3><button class="action-button muted" data-game-sabotage="electricite">SABOTER L’ÉLECTRICITÉ</button><button class="action-button muted" data-game-sabotage="cantine">SABOTER LA CANTINE</button></section>':'')+(game.sabotage&&role.team!=="evil"?'<button class="action-button" data-game-repair="1">RÉPARER LE SABOTAGE</button>':'')+(game.bodies.length?'<section><h3>ALERTES</h3>'+game.bodies.filter(b=>!b.reported).map(b=>'<button class="action-button muted" data-game-report="'+escapeHtml(b.id)+'">SIGNALER UN CORPS</button>').join("")+'</section>':'')+(game.meeting?'<section><h3>VOTE</h3>'+game.players.filter(p=>p.alive).map(p=>'<button class="action-button muted" data-game-vote="'+escapeHtml(p.id)+'">'+escapeHtml(p.nickname)+'</button>').join("")+'<button class="action-button muted" data-game-vote="skip">PASSER</button></section>':'')+(game.status==="finished"?'<div class="game-result"><h2>'+(game.winner==="good"?"VICTOIRE DES GENTILS":"VICTOIRE DES MÉCHANTS")+'</h2><p>La partie est terminée.</p></div>':'')+'<button class="action-button muted" data-action="leave-room">QUITTER LA PARTIE</button></aside></div><p class="game-footnote">Les positions, les tâches et les événements sont validés par le serveur. Les personnages sont animés sur la carte.</p></div>';
- gameCanvas=document.querySelector("#game-world");gameContext=gameCanvas.getContext("2d");gameCamera={x:0,y:0};if(gameAnimationFrame)cancelAnimationFrame(gameAnimationFrame);gameAnimationFrame=requestAnimationFrame(drawGameFrame);
- if(state.room&&state.playerToken){const url="/api/rooms/"+state.room.code+"/stream?playerId="+encodeURIComponent(state.playerId)+"&playerToken="+encodeURIComponent(state.playerToken);state.liveStream=new EventSource(url);state.liveStream.addEventListener("game",()=>loadLiveGame());}
-}
 async function gameMove(direction){const p=state.game?.players.find(item=>item.id===state.playerId);if(!p)return;const delta={up:[0,-35],down:[0,35],left:[-35,0],right:[35,0]}[direction];if(delta)await gameAction("move",{x:Math.max(0,Math.min(1000,p.x+delta[0])),y:Math.max(0,Math.min(700,p.y+delta[1]))});}
 async function gameAction(action,payload={}){if(!state.room||!state.playerToken)return;try{const data=await api("/api/rooms/"+state.room.code+"/game/"+action,{method:"POST",body:JSON.stringify({playerId:state.playerId,playerToken:state.playerToken,...payload})});renderOnlineGame(data.game);}catch(error){notify(error.message);}}
 
