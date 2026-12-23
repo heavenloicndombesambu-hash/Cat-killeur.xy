@@ -110,3 +110,13 @@ Le passe affiche une progression sauvegardée dans `battle_pass_progress`, mais 
 - **Tests ajoutés** : diagnostic sans révélation de rôle, recharge de l'Infirmier, projection et expiration de l'Hologramme.
 - **À valider** : exécution des nouveaux tests dans GitHub Actions et test réel sur plusieurs clients. Le commit le plus récent n'a pas encore de résultat CI visible.
 - **Déploiement** : Render n'a pas encore affiché de déploiement contenant ces commits ; ces pouvoirs ne sont donc pas annoncés comme disponibles sur le site en ligne.
+
+
+## Pouvoirs supplémentaires — 23 décembre 2026
+
+- **Shérif — code ajouté** : peut tenter d'éliminer un joueur proche. Si la cible appartient à l'équipe des méchants, elle est éliminée ; sinon, le Shérif est éliminé à sa place. Le serveur valide l'équipe, la portée, la protection et l'état de la partie.
+- **Juge — correction ajoutée** : son double vote est utilisable une seule fois par partie, et non à chaque réunion.
+- **Tests unitaires ajoutés** : tir correct du Shérif, erreur du Shérif et consommation unique du double vote du Juge.
+- **Interface ajoutée** : les cibles proches sont proposées au Shérif avec un avertissement sur le risque de tir incorrect.
+- **À valider** : les tests automatiques de ces derniers commits n'ont pas encore fourni de résultat GitHub Actions. Aucun test sur un iPhone réel n'a été exécuté.
+- **À déployer** : ces derniers commits sont plus récents que le déploiement Render confirmé précédent ; attendre la confirmation d'un déploiement avant de dire que le pouvoir du Shérif est disponible en ligne.
