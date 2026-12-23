@@ -11,9 +11,11 @@ La première tranche de développement comprend :
 - une salle d'attente qui affiche l'hôte et les joueurs présents ;
 - des tests automatisés du serveur et du parcours de création/entrée.
 
-**Le moteur de première partie est intégré, mais CAT KILLEUR reste en développement et n'est pas prêt pour une ouverture publique.** Le serveur attribue les rôles, expose les tâches et valide les déplacements, sabotages, réparations, signalements et votes. Les mises à jour de salon et de partie passent par Server-Sent Events. L'écran de partie possède maintenant une scène Canvas dessinée en code, des personnages-chats originaux animés, des noms au-dessus des joueurs, une caméra qui suit le joueur et des contrôles tactiles. Cette scène est un premier rendu technique : les illustrations finales, les animations de marche avancées, les cartes complètes et les effets propres aux rôles restent à produire. PostgreSQL est provisionné sur Render en formule gratuite temporaire ; il faut encore relier sa chaîne interne à `DATABASE_URL` du service. Le serveur applique ensuite `database/schema.sql` automatiquement au démarrage. Les comptes, boutique, inventaire et demandes d'amis ont des routes côté serveur, mais leur fonctionnement en production doit être vérifié après connexion de la base.
+**Le moteur de première partie est intégré, mais CAT KILLEUR reste en développement et n'est pas prêt pour une ouverture publique.** Le serveur attribue les rôles, expose les tâches et valide les déplacements, sabotages, réparations, signalements et votes. Les mises à jour de salon et de partie passent par Server-Sent Events. L'écran de partie possède maintenant une scène Canvas dessinée en code, des personnages-chats originaux animés, des noms au-dessus des joueurs, une caméra qui suit le joueur et des contrôles tactiles. Cette scène est un premier rendu technique : les illustrations finales, les animations de marche avancées, les collisions, les cartes détaillées et les effets propres aux rôles restent à produire. Trois ambiances de carte sont dessinées côté client (école, hôtel, monde sous-marin), avec des personnages chats et vaches, des effets d'ambiance et une caméra qui suit le joueur. Le code de persistance PostgreSQL est intégré, mais aucune base n'est actuellement provisionnée ou reliée à `DATABASE_URL` sur Render. Les comptes, la boutique, l'inventaire, les amis et la progression ne pourront être testés en production qu'après cette configuration.
 
-## Comptes et base de données\n\nLe schéma PostgreSQL est dans `database/schema.sql`. Le serveur utilise `DATABASE_URL` et le pilote `pg`. Tant que la base n’est pas provisionnée et le schéma appliqué, les routes de compte répondent volontairement `503` ; aucun compte persistant ne peut être créé. Les mots de passe sont hachés avec scrypt côté serveur et les sessions utilisent un jeton aléatoire HttpOnly dont seul le hash est stocké. Voir `docs/DATABASE_SETUP.md`.\n\n## Architecture
+## Comptes et base de données
+
+Le schéma PostgreSQL est dans `database/schema.sql`. Le serveur utilise `DATABASE_URL` et le pilote `pg`, puis applique le schéma automatiquement au démarrage si la base est accessible. Tant que la base n’est pas provisionnée et reliée, les routes de compte répondent volontairement `503` ; aucun compte persistant ne peut être créé. Les mots de passe sont hachés avec scrypt côté serveur et les sessions utilisent un jeton aléatoire HttpOnly dont seul le hash est stocké. Voir `docs/DATABASE_SETUP.md`.\n\n## Architecture
 Voir docs/ARCHITECTURE.md et docs/UI_DIRECTION.md.
 
 ## Prérequis
@@ -43,7 +45,7 @@ GitHub Actions exécute ces deux commandes lors des push sur main et des pull re
 
 ## Bots configurables
 
-L’hôte peut choisir entre 0 et le nombre de places disponibles moins une place pour lui-même. Les bots sont ajoutés au salon dès sa création. Difficultés proposées : facile, normal, difficile, impossible et démon. À ce stade, les bots sont des occupants de salon : leur IA de déplacement, de tâches et de déduction n’est pas encore implémentée.
+L’hôte peut choisir entre 0 et le nombre de places disponibles moins une place pour lui-même. Les bots sont ajoutés au salon dès sa création. Difficultés proposées : facile, normal, difficile, impossible et démon. Une première boucle automatique de bots existe dans le moteur (déplacements, tâches et actions basiques selon leur équipe). Leur IA stratégique, les comportements crédibles et la déduction avancée restent à développer.
 
 
 ## Parties en ligne (première version serveur)
@@ -55,4 +57,4 @@ L’hôte peut choisir entre 0 et le nombre de places disponibles moins une plac
 - Les salons et états de partie sont enregistrés dans game_rooms et game_sessions ; les événements sont conservés dans game_events.
 - Les mises à jour sont diffusées par Server-Sent Events. Le client conserve la session de salon dans la session du navigateur pour pouvoir la restaurer après rechargement.
 
-Pour activer la persistance et le lancement des parties, configurer DATABASE_URL puis appliquer tout le fichier database/schema.sql. Sans PostgreSQL, la création de salons de test reste disponible en mémoire, mais le démarrage de partie répond volontairement 503.
+Pour activer les comptes, la persistance des salons et le lancement des parties, configurer `DATABASE_URL`. Le serveur applique automatiquement `database/schema.sql` au démarrage. Sans PostgreSQL, les comptes répondent 503 et les routes de création/rejoindre un salon exigent une session authentifiée : les parties en ligne ne sont donc pas disponibles.
