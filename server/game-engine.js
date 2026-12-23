@@ -91,7 +91,7 @@ export function eliminatePlayer(game,playerId,targetId){
   const isSheriff=attackerRole?.role==="Shérif"&&attackerRole?.team==="good";
   const nowAt=now();
   const neutralAttacker=attackerRole?.team==="neutral"&&["Pélican","Death Note"].includes(attackerRole?.role);
-  const thiefAttacker=attackerRole?.role==="Voleur"&&attacker.stolenUntil>nowAt&&["Tueur classique","Métamorphe","Ninja","Sniper","Shérif","Pélican","Death Note"].includes(attacker.stolenRole);
+  const thiefAttacker=attackerRole?.role==="Voleur"&&attacker.stolenUntil>nowAt&&["Tueur classique","Métamorphe","Ninja","Sniper","Hologramme","Shérif","Pélican","Death Note"].includes(attacker.stolenRole);
   if(attackerRole?.team!=="evil"&&!isSheriff&&!neutralAttacker&&!thiefAttacker)throw new Error("Ton rôle ne permet pas cette élimination.");
   if(game.meeting)throw new Error("Attends la fin du vote.");
   if(attackerRole?.team==="evil"&&game.roles[targetId]?.team==="evil")throw new Error("Tu ne peux pas éliminer un allié.");
