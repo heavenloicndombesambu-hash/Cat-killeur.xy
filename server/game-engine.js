@@ -51,7 +51,7 @@ export function createGame(room) {
     id:randomUUID(),roomCode:room.code,map:room.map,status:"playing",startedAt:now(),
     players:room.players.map(p=>({id:p.id,nickname:p.nickname,accountId:p.accountId||null,isBot:!!p.isBot,difficulty:p.difficulty||"normal",alive:true,x:Math.round(100+Math.random()*800),y:Math.round(100+Math.random()*500),lastActionAt:now()})),
     roles, tasks:assignments, taskProgress:0, totalTasks:good.length*taskCount,
-    bodies:[], holograms:[], meeting:null, sabotage:null, events:[], winner:null, turn:0
+    bodies:[], holograms:[], judgePowerUsed:{}, meeting:null, sabotage:null, events:[], winner:null, turn:0
   };
 }
 export function publicGame(game,viewerId) {
@@ -87,12 +87,12 @@ export function completeTask(game,playerId,taskId){
 export function eliminatePlayer(game,playerId,targetId){
   const attacker=alive(game,playerId),target=alive(game,targetId);
   if(game.status!=="playing"||!attacker||!target||playerId===targetId)throw new Error("Élimination indisponible.");
-  if(game.roles[playerId]?.team!=="evil")throw new Error("Seuls les méchants peuvent éliminer un joueur.");
+  const attackerRole=game.roles[playerId];\n  const isSheriff=attackerRole?.role==="Shérif"&&attackerRole?.team==="good";\n  if(attackerRole?.team!=="evil"&&!isSheriff)throw new Error("Seuls les méchants et le Shérif peuvent éliminer un joueur.");
   if(game.meeting)throw new Error("Attends la fin du vote.");
   const nowAt=now();
   if((attacker.killReadyAt||0)>nowAt)throw new Error("Action indisponible : attends la fin du délai.");
   const distance=Math.hypot(attacker.x-target.x,attacker.y-target.y);
-  const range=game.roles[playerId]?.role==="Sniper"?300:125;
+  const range=attackerRole?.role==="Sniper"?300:125;
   if(distance>range)throw new Error("Ce joueur est trop loin.");
   if((target.protectedUntil||0)>nowAt)throw new Error("Ce joueur est protégé pour le moment.");
   target.alive=false;
