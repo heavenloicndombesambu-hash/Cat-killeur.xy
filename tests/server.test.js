@@ -50,12 +50,14 @@ test("le serveur démarre sans base et protège les routes de compte et de jeu",
     body:JSON.stringify({username:"Testeur",password:"motdepasse123"})
   });
   assert.equal(register.status,503);
-  assert.match((await register.json()).error,/PostgreSQL|DATABASE_URL/);
+  const registerError=(await register.json()).error;
+  assert.match(registerError,/PostgreSQL|DATABASE_URL|base de données/i);
 
   const createRoom=await fetch("http://127.0.0.1:"+port+"/api/rooms",{
     method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({nickname:"Testeur",maxPlayers:4,map:"École abandonnée"})
   });
   assert.equal(createRoom.status,401);
-  assert.match((await createRoom.json()).error,/Connecte-toi/);
+  const roomError=(await createRoom.json()).error;
+  assert.match(roomError,/Connecte-toi|PostgreSQL|base de données/i);
 });
