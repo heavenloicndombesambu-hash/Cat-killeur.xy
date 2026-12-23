@@ -215,3 +215,11 @@ test("le Pélican gagne lorsqu'il devient le dernier survivant",()=>{
  const result=eliminatePlayer(game,pelican.id,target.id);
  assert.equal(result.bodyId,null);assert.equal(game.status,"finished");assert.equal(game.winner,"neutral");
 });
+
+test("les méchants ne peuvent pas éliminer leurs alliés",()=>{
+ const game=createGame(room()),a=game.players[0],b=game.players[1];
+ game.roles[a.id]={role:"Tueur classique",team:"evil"};game.roles[b.id]={role:"Ninja",team:"evil"};
+ a.x=300;a.y=300;b.x=320;b.y=300;
+ assert.throws(()=>eliminatePlayer(game,a.id,b.id),/allié/);
+ assert.equal(b.alive,true);
+});
