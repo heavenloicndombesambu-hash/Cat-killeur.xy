@@ -108,6 +108,7 @@ export function eliminatePlayer(game,playerId,targetId){
     else if(evilCount>=living.length-evilCount){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil"});}
     return {bodyId:body.id,sheriffMistake:true,cooldownEndsAt:attacker.killReadyAt};
   }
+  if(game.roles[target.id]?.role==="Pélican"&&(target.lives??2)>1){target.lives=(target.lives??2)-1;target.protectedUntil=nowAt+1500;attacker.killReadyAt=nowAt+25000;event(game,"pelican-life",{playerId:attacker.id,targetId:target.id,lives:target.lives});return {pelicanLife:true,lives:target.lives,cooldownEndsAt:attacker.killReadyAt};}
   target.alive=false;
   const pelican=attackerRole?.role==="Pélican";
   const body=pelican?null:{id:randomUUID(),playerId:target.id,reported:false};
@@ -235,7 +236,7 @@ export function resolveMeeting(game){
   const totals={};for(const vote of Object.values(game.meeting.votes))totals[vote.target]=(totals[vote.target]||0)+vote.weight;
   const sorted=Object.entries(totals).sort((a,b)=>b[1]-a[1]);
   if(sorted.length&&(!sorted[1]||sorted[0][1]>sorted[1][1])&&sorted[0][0]!=="skip"){
-    const target=game.players.find(p=>p.id===sorted[0][0]);if(target)target.alive=false;
+    const target=game.players.find(p=>p.id===sorted[0][0]);if(target){if(game.roles[target.id]?.role==="Dodo"&&game.roles[target.id]?.team==="neutral"){game.status="finished";game.winner="neutral";event(game,"win",{winner:"neutral",role:"Dodo"});}else if(game.roles[target.id]?.role==="Pélican"&&(target.lives??2)>1){target.lives=1;}else target.alive=false;}
   }
   game.meeting=null;event(game,"meeting-result",{totals});
   const alivePlayers=game.players.filter(p=>p.alive);
