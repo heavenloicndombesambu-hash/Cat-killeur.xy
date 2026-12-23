@@ -29,6 +29,7 @@ test("un méchant peut éliminer une cible proche avec un délai",()=>{
 test("un gentil ne peut pas éliminer un autre joueur",()=>{
  const game=createGame(room());
  const good=game.players.find(p=>game.roles[p.id].team==="good");
+ game.roles[good.id]={role:"Équipier",team:"good"};
  const target=game.players.find(p=>p.id!==good.id&&p.alive);
  assert.throws(()=>eliminatePlayer(game,good.id,target.id),/Ton rôle/);
 });
