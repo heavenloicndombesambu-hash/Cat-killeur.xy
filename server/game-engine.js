@@ -87,7 +87,9 @@ export function completeTask(game,playerId,taskId){
 export function eliminatePlayer(game,playerId,targetId){
   const attacker=alive(game,playerId),target=alive(game,targetId);
   if(game.status!=="playing"||!attacker||!target||playerId===targetId)throw new Error("Élimination indisponible.");
-  const attackerRole=game.roles[playerId];\n  const isSheriff=attackerRole?.role==="Shérif"&&attackerRole?.team==="good";\n  if(attackerRole?.team!=="evil"&&!isSheriff)throw new Error("Seuls les méchants et le Shérif peuvent éliminer un joueur.");
+  const attackerRole=game.roles[playerId];
+  const isSheriff=attackerRole?.role==="Shérif"&&attackerRole?.team==="good";
+  if(attackerRole?.team!=="evil"&&!isSheriff)throw new Error("Seuls les méchants et le Shérif peuvent éliminer un joueur.");
   if(game.meeting)throw new Error("Attends la fin du vote.");
   const nowAt=now();
   if((attacker.killReadyAt||0)>nowAt)throw new Error("Action indisponible : attends la fin du délai.");
@@ -95,11 +97,22 @@ export function eliminatePlayer(game,playerId,targetId){
   const range=attackerRole?.role==="Sniper"?300:125;
   if(distance>range)throw new Error("Ce joueur est trop loin.");
   if((target.protectedUntil||0)>nowAt)throw new Error("Ce joueur est protégé pour le moment.");
+  if(isSheriff&&game.roles[targetId]?.team!=="evil"){
+    attacker.alive=false;
+    attacker.killReadyAt=nowAt+25000;
+    const body={id:randomUUID(),playerId:attacker.id,reported:false};
+    game.bodies.push(body);
+    event(game,"sheriff-mistake",{playerId,targetId,bodyId:body.id});
+    const living=game.players.filter(p=>p.alive),evilCount=living.filter(p=>game.roles[p.id]?.team==="evil").length;
+    if(!evilCount){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}
+    else if(evilCount>=living.length-evilCount){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil"});}
+    return {bodyId:body.id,sheriffMistake:true,cooldownEndsAt:attacker.killReadyAt};
+  }
   target.alive=false;
   const body={id:randomUUID(),playerId:target.id,reported:false};
   game.bodies.push(body);
   attacker.killReadyAt=nowAt+25000;
-  event(game,"elimination",{playerId,targetId:target.id,bodyId:body.id});
+  event(game,isSheriff?"sheriff-shot":"elimination",{playerId,targetId:target.id,bodyId:body.id});
   const living=game.players.filter(p=>p.alive);
   const evilCount=living.filter(p=>game.roles[p.id]?.team==="evil").length;
   if(!evilCount){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}
@@ -170,7 +183,9 @@ export function vote(game,playerId,targetId){
   const player=alive(game,playerId);if(!player||!game.meeting||now()>game.meeting.endsAt)throw new Error("Vote indisponible.");
   const target=targetId==="skip"?"skip":game.players.find(p=>p.id===targetId&&p.alive)?.id;if(!target)throw new Error("Cible de vote invalide.");
   if(game.meeting.votes[playerId])throw new Error("Tu as déjà voté.");
-  const weight=game.roles[playerId]?.role==="Juge"&&game.meeting.judgeUsed!==playerId?2:1;
+  const isJudge=game.roles[playerId]?.role==="Juge"&&!game.judgePowerUsed?.[playerId];
+  const weight=isJudge?2:1;
+  if(isJudge){game.judgePowerUsed??={};game.judgePowerUsed[playerId]=true;}
   game.meeting.votes[playerId]={target,weight};event(game,"vote",{playerId,target,weight});
   if(Object.keys(game.meeting.votes).length>=game.players.filter(p=>p.alive).length)resolveMeeting(game);
   return game.meeting;
