@@ -128,3 +128,73 @@ test("le Juge ne double son vote qu'une seule fois par partie",()=>{
  vote(game,judge.id,target.id);
  assert.equal(game.meeting.votes[judge.id].weight,1);
 });
+
+test("l'Ingénieur utilise un passage technique avec recharge",()=>{
+ const game=createGame(room()),p=game.players[0];game.roles[p.id]={role:"Ingénieur",team:"good"};
+ const before={x:p.x,y:p.y};const result=useRolePower(game,p.id,"vent");
+ assert.equal(result.type,"vent");assert.notDeepEqual({x:p.x,y:p.y},before);
+ assert.throws(()=>useRolePower(game,p.id,"vent"),/rechargé/);
+});
+test("le Scientifique obtient une trace récente",()=>{
+ const game=createGame(room()),p=game.players[0],target=game.players[1];
+ game.roles[p.id]={role:"Scientifique",team:"good"};p.x=300;p.y=300;target.x=330;target.y=300;
+ game.events.push({type:"move",playerId:target.id,x:325,y:295,at:Date.now()});
+ const result=useRolePower(game,p.id,"trace",target.id);
+ assert.equal(result.type,"trace");assert.equal(result.lastPosition.x,325);
+});
+test("le Métamorphe change temporairement de pseudo dans la vue publique",()=>{
+ const game=createGame(room()),p=game.players[0];game.roles[p.id]={role:"Métamorphe",team:"evil"};
+ useRolePower(game,p.id,"disguise");
+ const view=publicGame(game,game.players[1].id);
+ assert.notEqual(view.players.find(x=>x.id===p.id).nickname,p.nickname);
+});
+test("le Ninja devient invisible pour les autres joueurs",()=>{
+ const game=createGame(room()),p=game.players[0];game.roles[p.id]={role:"Ninja",team:"evil"};
+ useRolePower(game,p.id,"vanish");
+ assert.equal(publicGame(game,game.players[1].id).players.some(x=>x.id===p.id),false);
+ assert.equal(publicGame(game,p.id).players.some(x=>x.id===p.id),true);
+});
+test("la flèche du Sniper désigne une cible sans tirer automatiquement",()=>{
+ const game=createGame(room()),p=game.players[0];game.roles[p.id]={role:"Sniper",team:"evil"};
+ const result=useRolePower(game,p.id,"arrow");
+ assert.equal(result.type,"arrow");assert.ok(game.players.some(x=>x.id===result.targetId&&x.alive));
+ assert.equal(game.bodies.length,0);
+});
+test("le Mentaliste est éliminé après deux mauvaises réponses et n'a pas de recharge",()=>{
+ const game=createGame(room()),p=game.players[0],target=game.players[1];
+ game.roles[p.id]={role:"Mentaliste",team:"neutral"};game.roles[target.id]={role:"Équipier",team:"good"};
+ p.x=300;p.y=300;target.x=320;target.y=300;
+ const first=useRolePower(game,p.id,"guess",target.id,"Ninja");
+ assert.equal(first.correct,false);assert.equal(p.alive,true);
+ const second=useRolePower(game,p.id,"guess",target.id,"Sniper");
+ assert.equal(second.correct,false);assert.equal(p.alive,false);
+});
+test("le Voleur copie un rôle pendant 30 secondes sans recharge",()=>{
+ const game=createGame(room()),p=game.players[0],target=game.players[1],other=game.players[2];
+ game.roles[p.id]={role:"Voleur",team:"neutral"};game.roles[target.id]={role:"Détective",team:"good"};
+ game.roles[other.id]={role:"Tueur classique",team:"evil"};
+ p.x=300;p.y=300;target.x=320;target.y=300;other.x=340;other.y=300;
+ const stolen=useRolePower(game,p.id,"steal",target.id);
+ assert.equal(stolen.stolenRole,"Détective");
+ const result=useRolePower(game,p.id,"inspect",other.id);
+ assert.equal(result.type,"inspect");
+});
+test("le Dodo gagne lorsqu'il est éliminé par le vote",()=>{
+ const game=createGame(room()),dodo=game.players[0];game.roles[dodo.id]={role:"Dodo",team:"neutral"};
+ game.meeting={id:"meeting-dodo",startedAt:Date.now(),endsAt:Date.now()+45000,votes:{},skip:[]};
+ for(const p of game.players)vote(game,p.id,p.id===dodo.id?"skip":dodo.id);
+ assert.equal(game.status,"finished");assert.equal(game.winner,"neutral");
+});
+test("le Pélican survit à la première élimination et a un délai de 20 secondes",()=>{
+ const game=createGame(room()),killer=game.players[0],pelican=game.players[1];
+ game.roles[killer.id]={role:"Tueur classique",team:"evil"};game.roles[pelican.id]={role:"Pélican",team:"neutral"};
+ killer.x=300;killer.y=300;pelican.x=320;pelican.y=300;
+ const first=eliminatePlayer(game,killer.id,pelican.id);
+ assert.equal(first.pelicanLife,true);assert.equal(pelican.alive,true);assert.equal(pelican.lives,1);
+});
+test("le Death Note impose une recharge de 90 secondes",()=>{
+ const game=createGame(room()),note=game.players[0],target=game.players[1];
+ game.roles[note.id]={role:"Death Note",team:"neutral"};note.x=300;note.y=300;target.x=320;target.y=300;
+ const result=eliminatePlayer(game,note.id,target.id);
+ assert.equal(target.alive,false);assert.equal(result.cooldownEndsAt-Date.now()>=89900,true);
+});
