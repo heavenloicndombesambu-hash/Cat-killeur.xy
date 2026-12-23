@@ -58,7 +58,7 @@ export function publicGame(game,viewerId) {
   const viewerRole=game.roles[viewerId];
   return {
     id:game.id,roomCode:game.roomCode,map:game.map,status:game.status,
-    players:game.players.map(p=>({id:p.id,nickname:p.nickname,isBot:p.isBot,alive:p.alive,x:p.x,y:p.y})),
+    players:game.players.filter(p=>p.id===viewerId||!(p.invisibleUntil>now())).map(p=>({id:p.id,nickname:p.disguiseUntil>now()&&p.disguiseName?p.disguiseName:p.nickname,isBot:p.isBot,alive:p.alive,x:p.x,y:p.y,disguised:!!(p.disguiseUntil>now())})),
     yourRole:viewerRole?{...viewerRole}:null,
     yourTasks:game.tasks[viewerId]||[],killCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.killReadyAt||0,yourPowerCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.powerReadyAt||0,taskProgress:game.taskProgress,totalTasks:game.totalTasks,
     bodies:game.bodies.map(b=>({id:b.id,reported:b.reported})),holograms:(game.holograms||[]).filter(h=>h.expiresAt>now()).map(h=>({id:h.id,x:h.x,y:h.y,ownerId:h.ownerId,path:h.path,createdAt:h.createdAt,expiresAt:h.expiresAt})),
@@ -94,7 +94,7 @@ export function eliminatePlayer(game,playerId,targetId){
   const nowAt=now();
   if((attacker.killReadyAt||0)>nowAt)throw new Error("Action indisponible : attends la fin du délai.");
   const distance=Math.hypot(attacker.x-target.x,attacker.y-target.y);
-  const range=attackerRole?.role==="Sniper"?300:125;
+  const range=["Sniper","Death Note","Pélican"].includes(attackerRole?.role)?300:125;
   if(distance>range)throw new Error("Ce joueur est trop loin.");
   if((target.protectedUntil||0)>nowAt)throw new Error("Ce joueur est protégé pour le moment.");
   if(isSheriff&&game.roles[targetId]?.team!=="evil"){
@@ -109,58 +109,98 @@ export function eliminatePlayer(game,playerId,targetId){
     return {bodyId:body.id,sheriffMistake:true,cooldownEndsAt:attacker.killReadyAt};
   }
   target.alive=false;
-  const body={id:randomUUID(),playerId:target.id,reported:false};
-  game.bodies.push(body);
-  attacker.killReadyAt=nowAt+25000;
-  event(game,isSheriff?"sheriff-shot":"elimination",{playerId,targetId:target.id,bodyId:body.id});
+  const pelican=attackerRole?.role==="Pélican";
+  const body=pelican?null:{id:randomUUID(),playerId:target.id,reported:false};
+  if(body)game.bodies.push(body);
+  attacker.killReadyAt=nowAt+(attackerRole?.role==="Death Note"?90000:pelican?20000:25000);
+  event(game,pelican?"pelican-devour":isSheriff?"sheriff-shot":"elimination",{playerId,targetId:target.id,bodyId:body?.id||null});
   const living=game.players.filter(p=>p.alive);
   const evilCount=living.filter(p=>game.roles[p.id]?.team==="evil").length;
   if(!evilCount){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}
   else if(evilCount>=living.length-evilCount){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil"});}
   return {bodyId:body.id,cooldownEndsAt:attacker.killReadyAt};
 }
-export function useRolePower(game,playerId,power,targetId){
+export function useRolePower(game,playerId,power,targetId,guessRole){
   const player=alive(game,playerId);
   if(game.status!=="playing"||!player||game.meeting)throw new Error("Pouvoir indisponible.");
-  const role=game.roles[playerId]?.role;
-  const nowAt=now();
-  if((player.powerReadyAt||0)>nowAt)throw new Error("Ton pouvoir n'est pas encore rechargé.");
-  const target=power==="hologram"?player:targetId==="self"?player:alive(game,targetId);
-  if(!target)throw new Error("Cible indisponible.");
+  const role=game.roles[playerId]?.role,nowAt=now();
+  const noCooldown=["Mentaliste","Voleur"].includes(role);
+  if(!noCooldown&&(player.powerReadyAt||0)>nowAt)throw new Error("Ton pouvoir n'est pas encore rechargé.");
+  const target=["hologram","vent","vanish","disguise"].includes(power)?player:targetId==="self"?player:alive(game,targetId);
+  if(["protect","inspect","diagnostic","trace","guess","steal"].includes(power)&&!target)throw new Error("Cible indisponible.");
+  const distance=target?Math.hypot(player.x-target.x,player.y-target.y):0;
   if(power==="protect"){
     if(!["Médecin","Protecteur"].includes(role))throw new Error("Ce rôle ne possède pas ce pouvoir.");
-    if(Math.hypot(player.x-target.x,player.y-target.y)>220)throw new Error("La cible est trop loin.");
-    target.protectedUntil=nowAt+20000;
-    player.powerReadyAt=nowAt+60000;
-    event(game,"protection",{playerId,targetId:target.id,until:target.protectedUntil});
+    if(distance>220)throw new Error("La cible est trop loin.");
+    target.protectedUntil=nowAt+20000;player.powerReadyAt=nowAt+60000;event(game,"protection",{playerId,targetId:target.id,until:target.protectedUntil});
     return {type:"protect",target:target.nickname,endsAt:target.protectedUntil,cooldownEndsAt:player.powerReadyAt};
   }
   if(power==="inspect"){
     if(role!=="Détective")throw new Error("Ce rôle ne possède pas ce pouvoir.");
-    if(Math.hypot(player.x-target.x,player.y-target.y)>220)throw new Error("La cible est trop loin.");
-    player.powerReadyAt=nowAt+35000;
-    event(game,"inspection",{playerId,targetId:target.id});
+    if(distance>220)throw new Error("La cible est trop loin.");
+    player.powerReadyAt=nowAt+35000;event(game,"inspection",{playerId,targetId:target.id});
     return {type:"inspect",target:target.nickname,team:game.roles[target.id]?.team||"unknown",cooldownEndsAt:player.powerReadyAt};
   }
   if(power==="diagnostic"){
     if(role!=="Infirmier")throw new Error("Ce rôle ne possède pas ce pouvoir.");
-    if(Math.hypot(player.x-target.x,player.y-target.y)>220)throw new Error("La cible est trop loin.");
+    if(distance>220)throw new Error("La cible est trop loin.");
     const recent=game.events.filter(item=>item.at>=nowAt-60000&&item.targetId===target.id);
-    const labels={protection:"a reçu une protection",inspection:"a été inspecté",elimination:"a été impliqué dans une élimination"};
+    const labels={protection:"a reçu une protection",inspection:"a été inspecté",elimination:"a été impliqué dans une élimination","sheriff-shot":"a été visé par le Shérif"};
     const activity=[...new Set(recent.map(item=>labels[item.type]).filter(Boolean))];
-    player.powerReadyAt=nowAt+45000;
-    event(game,"diagnostic",{playerId,targetId:target.id});
+    player.powerReadyAt=nowAt+45000;event(game,"diagnostic",{playerId,targetId:target.id});
     return {type:"diagnostic",target:target.nickname,activity:activity.length?activity:["aucun événement particulier détecté"],cooldownEndsAt:player.powerReadyAt};
   }
   if(power==="hologram"){
     if(role!=="Hologramme")throw new Error("Ce rôle ne possède pas ce pouvoir.");
-    const angle=Math.random()*Math.PI*2, distance=100;
-    const dx=Math.cos(angle)*distance,dy=Math.sin(angle)*distance;
+    const angle=Math.random()*Math.PI*2,dx=Math.cos(angle)*100,dy=Math.sin(angle)*100;
     const hologram={id:randomUUID(),ownerId:player.id,x:player.x,y:player.y,path:[{x:player.x,y:player.y},{x:Math.max(0,Math.min(1000,player.x+dx)),y:Math.max(0,Math.min(700,player.y+dy))},{x:Math.max(0,Math.min(1000,player.x+dx*1.35)),y:Math.max(0,Math.min(700,player.y+dy*1.35))}],createdAt:nowAt,expiresAt:nowAt+9000};
-    game.holograms??=[];game.holograms.push(hologram);
-    player.powerReadyAt=nowAt+60000;
-    event(game,"hologram",{playerId,hologramId:hologram.id});
+    game.holograms??=[];game.holograms.push(hologram);player.powerReadyAt=nowAt+60000;event(game,"hologram",{playerId,hologramId:hologram.id});
     return {type:"hologram",expiresAt:hologram.expiresAt,cooldownEndsAt:player.powerReadyAt};
+  }
+  if(power==="vent"){
+    if(role!=="Ingénieur")throw new Error("Ce rôle ne possède pas ce pouvoir.");
+    const destinations=[{x:140,y:120},{x:850,y:120},{x:140,y:580},{x:850,y:580},{x:500,y:350}];
+    const dest=destinations.reduce((best,p)=>Math.hypot(p.x-player.x,p.y-player.y)>Math.hypot(best.x-player.x,best.y-player.y)?p:best,destinations[0]);
+    player.x=dest.x;player.y=dest.y;player.powerReadyAt=nowAt+45000;event(game,"vent",{playerId,x:dest.x,y:dest.y});return {type:"vent",cooldownEndsAt:player.powerReadyAt};
+  }
+  if(power==="trace"){
+    if(role!=="Scientifique")throw new Error("Ce rôle ne possède pas ce pouvoir.");
+    if(distance>350)throw new Error("La cible est trop loin.");
+    const moves=game.events.filter(item=>item.type==="move"&&item.playerId===target.id&&item.at>=nowAt-30000),last=moves[moves.length-1];
+    player.powerReadyAt=nowAt+45000;event(game,"trace",{playerId,targetId:target.id});
+    return {type:"trace",target:target.nickname,lastPosition:last?{x:last.x,y:last.y}:{x:target.x,y:target.y},cooldownEndsAt:player.powerReadyAt};
+  }
+  if(power==="disguise"){
+    if(role!=="Métamorphe")throw new Error("Ce rôle ne possède pas ce pouvoir.");
+    const others=game.players.filter(p=>p.alive&&p.id!==playerId);if(!others.length)throw new Error("Aucun déguisement disponible.");
+    player.disguiseName=pick(others).nickname;player.disguiseUntil=nowAt+15000;player.powerReadyAt=nowAt+50000;event(game,"disguise",{playerId,until:player.disguiseUntil});
+    return {type:"disguise",duration:15000,cooldownEndsAt:player.powerReadyAt};
+  }
+  if(power==="vanish"){
+    if(role!=="Ninja")throw new Error("Ce rôle ne possède pas ce pouvoir.");
+    player.invisibleUntil=nowAt+8000;player.powerReadyAt=nowAt+45000;event(game,"vanish",{playerId,until:player.invisibleUntil});return {type:"vanish",duration:8000,cooldownEndsAt:player.powerReadyAt};
+  }
+  if(power==="arrow"){
+    if(role!=="Sniper")throw new Error("Ce rôle ne possède pas ce pouvoir.");
+    const candidates=game.players.filter(p=>p.alive&&p.id!==playerId);if(!candidates.length)throw new Error("Aucune cible disponible.");
+    const chosen=pick(candidates);event(game,"arrow",{playerId,targetId:chosen.id});return {type:"arrow",targetId:chosen.id,target:chosen.nickname};
+  }
+  if(power==="guess"){
+    if(role!=="Mentaliste")throw new Error("Ce rôle ne possède pas ce pouvoir.");
+    if(distance>250)throw new Error("La cible est trop loin.");
+    if(!Object.values(ROLE_CATALOG).flat().includes(guessRole))throw new Error("Rôle proposé invalide.");
+    player.guessesUsed=(player.guessesUsed||0)+1;const correct=game.roles[target.id]?.role===guessRole;
+    if(!correct){player.guessMistakes=(player.guessMistakes||0)+1;if(player.guessMistakes>=2){player.alive=false;event(game,"mentalist-failed",{playerId,targetId:target.id});}}
+    else{target.alive=false;event(game,"mentalist-correct",{playerId,targetId:target.id});}
+    event(game,"mentalist-guess",{playerId,targetId:target.id,correct,guessRole});
+    if(player.guessesUsed>=3&&player.alive)player.guessesUsed=0;
+    return {type:"guess",correct,remainingMistakes:Math.max(0,2-(player.guessMistakes||0)),guessesLeft:Math.max(0,3-(player.guessesUsed||0)),target:target.nickname};
+  }
+  if(power==="steal"){
+    if(role!=="Voleur")throw new Error("Ce rôle ne possède pas ce pouvoir.");
+    if(distance>180)throw new Error("La cible est trop loin.");
+    const stolen=game.roles[target.id]?.role;player.stolenRole=stolen;player.stolenUntil=nowAt+30000;event(game,"steal",{playerId,targetId:target.id,stolenRole:stolen});
+    return {type:"steal",target:target.nickname,stolenRole:stolen,expiresAt:player.stolenUntil};
   }
   throw new Error("Pouvoir inconnu.");
 }
