@@ -49,7 +49,7 @@ export function createGame(room) {
   for(const p of good){assignments[p.id]=shuffle(TASKS).slice(0,taskCount).map(t=>({...t,completed:false}));}
   return {
     id:randomUUID(),roomCode:room.code,map:room.map,status:"playing",startedAt:now(),
-    players:room.players.map(p=>({id:p.id,nickname:p.nickname,accountId:p.accountId||null,isBot:!!p.isBot,difficulty:p.difficulty||"normal",alive:true,x:Math.round(100+Math.random()*800),y:Math.round(100+Math.random()*500),lastActionAt:now()})),
+    players:room.players.map(p=>({id:p.id,nickname:p.nickname,accountId:p.accountId||null,isBot:!!p.isBot,difficulty:p.difficulty||"normal",alive:true,lives:2,x:Math.round(100+Math.random()*800),y:Math.round(100+Math.random()*500),lastActionAt:now()})),
     roles, tasks:assignments, taskProgress:0, totalTasks:good.length*taskCount,
     bodies:[], holograms:[], judgePowerUsed:{}, meeting:null, sabotage:null, events:[], winner:null, turn:0
   };
@@ -118,12 +118,12 @@ export function eliminatePlayer(game,playerId,targetId){
   const evilCount=living.filter(p=>game.roles[p.id]?.team==="evil").length;
   if(!evilCount){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}
   else if(evilCount>=living.length-evilCount){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil"});}
-  return {bodyId:body.id,cooldownEndsAt:attacker.killReadyAt};
+  if(pelican&&living.length===1){game.status="finished";game.winner="neutral";event(game,"win",{winner:"neutral",role:"Pélican"});}\n  return {bodyId:body?.id||null,cooldownEndsAt:attacker.killReadyAt};
 }
 export function useRolePower(game,playerId,power,targetId,guessRole){
   const player=alive(game,playerId);
   if(game.status!=="playing"||!player||game.meeting)throw new Error("Pouvoir indisponible.");
-  const role=game.roles[playerId]?.role,nowAt=now();
+  const baseRole=game.roles[playerId]?.role,nowAt=now();\n  const role=baseRole==="Voleur"&&player.stolenUntil>nowAt?player.stolenRole:baseRole;
   const noCooldown=["Mentaliste","Voleur"].includes(role);
   if(!noCooldown&&(player.powerReadyAt||0)>nowAt)throw new Error("Ton pouvoir n'est pas encore rechargé.");
   const target=["hologram","vent","vanish","disguise"].includes(power)?player:targetId==="self"?player:alive(game,targetId);
