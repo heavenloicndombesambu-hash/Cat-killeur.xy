@@ -112,7 +112,7 @@ export function useRolePower(game,playerId,power,targetId){
   const role=game.roles[playerId]?.role;
   const nowAt=now();
   if((player.powerReadyAt||0)>nowAt)throw new Error("Ton pouvoir n'est pas encore rechargé.");
-  const target=targetId==="self"?player:alive(game,targetId);
+  const target=power==="hologram"?player:targetId==="self"?player:alive(game,targetId);
   if(!target)throw new Error("Cible indisponible.");
   if(power==="protect"){
     if(!["Médecin","Protecteur"].includes(role))throw new Error("Ce rôle ne possède pas ce pouvoir.");
