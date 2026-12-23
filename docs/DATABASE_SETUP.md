@@ -1,6 +1,6 @@
 # Base de données — comptes et progression
 
-Ce dossier décrit la persistance PostgreSQL de CAT KILLEUR. Une base Render gratuite temporaire a été créée en région Frankfurt. Son raccordement à `DATABASE_URL` du service reste à finaliser depuis le Dashboard Render.
+Ce dossier décrit la persistance PostgreSQL de CAT KILLEUR. Aucune base PostgreSQL n'est actuellement présente dans le workspace Render et `DATABASE_URL` n'est pas configurée. Le code est prêt à initialiser le schéma dès qu'une base durable sera raccordée.
 
 ## Données prévues
 
@@ -18,16 +18,16 @@ Ce dossier décrit la persistance PostgreSQL de CAT KILLEUR. Une base Render gra
 2. Ne jamais accepter du client le solde final de Cataris, le niveau, la propriété d'un skin ou les droits admin.
 3. Exécuter un achat dans une transaction SQL : verrouiller le profil, vérifier le solde et l'absence de doublon, débiter puis ajouter l'objet et une ligne de registre.
 4. Normaliser les pseudos côté serveur et appliquer l'unicité sur `username_normalized`.
-5. Ajouter limitation de débit, sessions sécurisées, protection CSRF adaptée et validation stricte des entrées.
+5. Les sessions utilisent actuellement un cookie HttpOnly, SameSite=Lax et Secure en production, avec un jeton aléatoire dont seul le hash est stocké. Ajouter une protection CSRF adaptée et renforcer la limitation de débit avant ouverture publique.
 6. Les secrets d'administration doivent rester dans les variables d'environnement du service, jamais dans le dépôt.
 
 ## Mise en service
 
 - Créer une base PostgreSQL managée et définir `DATABASE_URL` dans les variables privées du service.
-- Appliquer `schema.sql` avec un outil de migration contrôlé.
-- Les routes déjà préparées couvrent inscription, connexion, déconnexion, profil, changement de pseudo, demandes d'amis, inventaire, achat et équipement de skins. Le passe et l'administration sécurisée restent à implémenter.
-- Tant que `DATABASE_URL` n'est pas défini ou que l'initialisation échoue, ces routes répondent 503 et aucun compte persistant ne peut être créé. Les salons invités restent temporaires.
+- Définir `DATABASE_URL` dans les variables privées du service. Au démarrage, le serveur lit `database/schema.sql` et applique les commandes idempotentes automatiquement.
+- Les routes présentes couvrent inscription, connexion, déconnexion, profil, historique de matchs, changement de pseudo, demandes d'amis, inventaire, achat et équipement de skins. Le passe affiche la progression, mais les récupérations de récompenses et l'accès Premium restent à implémenter. L'administration sécurisée n'est pas implémentée.
+- Tant que `DATABASE_URL` n'est pas défini ou que l'initialisation échoue, les routes de compte répondent 503 et aucun compte persistant ne peut être créé. La création et l'entrée dans les salons exigent également une session de compte.
 
 ## État
 
-Schéma préparé avec 22 skins du catalogue validé et sessions persistantes. API compte, boutique, inventaire et demandes d'amis ajoutée au code. Base gratuite Render créée le 23 décembre 2026 ; chaîne de connexion à ajouter au service. Le serveur applique automatiquement le schéma. Aucun compte n'a été supprimé et le fonctionnement réel des inscriptions/connexions reste à tester après raccordement.
+Schéma préparé avec 22 skins du catalogue validé et sessions persistantes. API compte, boutique, inventaire, historique, demandes d'amis et attribution d'XP après match ajoutées au code. Aucune base n'a été créée : aucune donnée de compte n'est donc encore stockée en production. Le serveur applique automatiquement le schéma quand `DATABASE_URL` est disponible. Les inscriptions/connexions doivent encore être testées après raccordement.
