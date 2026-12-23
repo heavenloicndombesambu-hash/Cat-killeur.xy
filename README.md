@@ -15,7 +15,7 @@ La première tranche de développement comprend :
 
 ## Comptes et base de données
 
-Le schéma PostgreSQL est dans `database/schema.sql`. Le serveur utilise `DATABASE_URL` et le pilote `pg`, puis applique le schéma automatiquement au démarrage si la base est accessible. Tant que la base n’est pas provisionnée et reliée, les routes de compte répondent volontairement `503` ; aucun compte persistant ne peut être créé. Les mots de passe sont hachés avec scrypt côté serveur et les sessions utilisent un jeton aléatoire HttpOnly dont seul le hash est stocké. Voir `docs/DATABASE_SETUP.md`.\n\n## Architecture
+Le schéma PostgreSQL est dans `database/schema.sql`. Le serveur utilise `DATABASE_URL` et le pilote `pg`, puis applique le schéma automatiquement au démarrage si la base est accessible. Tant que `DATABASE_URL` n'est pas reliée au service, les routes de compte répondent volontairement `503` ; aucun compte persistant ne peut être créé. Les mots de passe sont hachés avec scrypt côté serveur et les sessions utilisent un jeton aléatoire HttpOnly dont seul le hash est stocké. Voir `docs/DATABASE_SETUP.md`.\n\n## Architecture
 Voir docs/ARCHITECTURE.md et docs/UI_DIRECTION.md.
 
 ## Prérequis
