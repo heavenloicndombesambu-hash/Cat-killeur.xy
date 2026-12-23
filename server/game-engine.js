@@ -89,9 +89,11 @@ export function eliminatePlayer(game,playerId,targetId){
   if(game.status!=="playing"||!attacker||!target||playerId===targetId)throw new Error("Élimination indisponible.");
   const attackerRole=game.roles[playerId];
   const isSheriff=attackerRole?.role==="Shérif"&&attackerRole?.team==="good";
-  const neutralAttacker=attackerRole?.team==="neutral"&&["Pélican","Death Note"].includes(attackerRole?.role);\n  const thiefAttacker=attackerRole?.role==="Voleur"&&player.stolenUntil>nowAt&&["Tueur classique","Métamorphe","Ninja","Sniper"].includes(player.stolenRole);\n  if(attackerRole?.team!=="evil"&&!isSheriff&&!neutralAttacker&&!thiefAttacker)throw new Error("Ton rôle ne permet pas cette élimination.");
-  if(game.meeting)throw new Error("Attends la fin du vote.");
   const nowAt=now();
+  const neutralAttacker=attackerRole?.team==="neutral"&&["Pélican","Death Note"].includes(attackerRole?.role);
+  const thiefAttacker=attackerRole?.role==="Voleur"&&player.stolenUntil>nowAt&&["Tueur classique","Métamorphe","Ninja","Sniper"].includes(player.stolenRole);
+  if(attackerRole?.team!=="evil"&&!isSheriff&&!neutralAttacker&&!thiefAttacker)throw new Error("Ton rôle ne permet pas cette élimination.");
+  if(game.meeting)throw new Error("Attends la fin du vote.");
   if((attacker.killReadyAt||0)>nowAt)throw new Error("Action indisponible : attends la fin du délai.");
   const distance=Math.hypot(attacker.x-target.x,attacker.y-target.y);
   const range=["Sniper","Death Note","Pélican"].includes(attackerRole?.role)?300:125;
