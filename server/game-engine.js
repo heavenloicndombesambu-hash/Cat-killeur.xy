@@ -51,7 +51,7 @@ export function createGame(room) {
     id:randomUUID(),roomCode:room.code,map:room.map,status:"playing",startedAt:now(),
     players:room.players.map(p=>({id:p.id,nickname:p.nickname,accountId:p.accountId||null,isBot:!!p.isBot,difficulty:p.difficulty||"normal",alive:true,x:Math.round(100+Math.random()*800),y:Math.round(100+Math.random()*500),lastActionAt:now()})),
     roles, tasks:assignments, taskProgress:0, totalTasks:good.length*taskCount,
-    bodies:[], meeting:null, sabotage:null, events:[], winner:null, turn:0
+    bodies:[], holograms:[], meeting:null, sabotage:null, events:[], winner:null, turn:0
   };
 }
 export function publicGame(game,viewerId) {
@@ -61,7 +61,7 @@ export function publicGame(game,viewerId) {
     players:game.players.map(p=>({id:p.id,nickname:p.nickname,isBot:p.isBot,alive:p.alive,x:p.x,y:p.y})),
     yourRole:viewerRole?{...viewerRole}:null,
     yourTasks:game.tasks[viewerId]||[],killCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.killReadyAt||0,yourPowerCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.powerReadyAt||0,taskProgress:game.taskProgress,totalTasks:game.totalTasks,
-    bodies:game.bodies.map(b=>({id:b.id,reported:b.reported})),
+    bodies:game.bodies.map(b=>({id:b.id,reported:b.reported})),holograms:(game.holograms||[]).filter(h=>h.expiresAt>now()).map(h=>({id:h.id,x:h.x,y:h.y,ownerId:h.ownerId,expiresAt:h.expiresAt})),
     meeting:game.meeting?{id:game.meeting.id,endsAt:game.meeting.endsAt,submitted:Object.keys(game.meeting.votes).length}:null,
     sabotage:game.sabotage?{type:game.sabotage.type,endsAt:game.sabotage.endsAt,repaired:game.sabotage.repaired}:null,
     winner:game.winner
@@ -128,6 +128,26 @@ export function useRolePower(game,playerId,power,targetId){
     player.powerReadyAt=nowAt+35000;
     event(game,"inspection",{playerId,targetId:target.id});
     return {type:"inspect",target:target.nickname,team:game.roles[target.id]?.team||"unknown",cooldownEndsAt:player.powerReadyAt};
+  }
+  if(power==="diagnostic"){
+    if(role!=="Infirmier")throw new Error("Ce rôle ne possède pas ce pouvoir.");
+    if(Math.hypot(player.x-target.x,player.y-target.y)>220)throw new Error("La cible est trop loin.");
+    const recent=game.events.filter(item=>item.at>=nowAt-60000&&item.targetId===target.id);
+    const labels={protection:"a reçu une protection",inspection:"a été inspecté",elimination:"a été impliqué dans une élimination"};
+    const activity=[...new Set(recent.map(item=>labels[item.type]).filter(Boolean))];
+    player.powerReadyAt=nowAt+45000;
+    event(game,"diagnostic",{playerId,targetId:target.id});
+    return {type:"diagnostic",target:target.nickname,activity:activity.length?activity:["aucun événement particulier détecté"],cooldownEndsAt:player.powerReadyAt};
+  }
+  if(power==="hologram"){
+    if(role!=="Hologramme")throw new Error("Ce rôle ne possède pas ce pouvoir.");
+    const angle=Math.random()*Math.PI*2, distance=100;
+    const dx=Math.cos(angle)*distance,dy=Math.sin(angle)*distance;
+    const hologram={id:randomUUID(),ownerId:player.id,x:player.x,y:player.y,path:[{x:player.x,y:player.y},{x:Math.max(0,Math.min(1000,player.x+dx)),y:Math.max(0,Math.min(700,player.y+dy))},{x:Math.max(0,Math.min(1000,player.x+dx*1.35)),y:Math.max(0,Math.min(700,player.y+dy*1.35))}],createdAt:nowAt,expiresAt:nowAt+9000};
+    game.holograms??=[];game.holograms.push(hologram);
+    player.powerReadyAt=nowAt+60000;
+    event(game,"hologram",{playerId,hologramId:hologram.id});
+    return {type:"hologram",expiresAt:hologram.expiresAt,cooldownEndsAt:player.powerReadyAt};
   }
   throw new Error("Pouvoir inconnu.");
 }
