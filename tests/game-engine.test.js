@@ -198,3 +198,20 @@ test("le Death Note impose une recharge de 90 secondes",()=>{
  const result=eliminatePlayer(game,note.id,target.id);
  assert.equal(target.alive,false);assert.equal(result.cooldownEndsAt-Date.now()>=89900,true);
 });
+
+test("le Voleur peut réutiliser un pouvoir copié sans recharge",()=>{
+ const game=createGame(room()),thief=game.players[0],target=game.players[1],other=game.players[2];
+ game.roles[thief.id]={role:"Voleur",team:"neutral"};game.roles[target.id]={role:"Détective",team:"good"};game.roles[other.id]={role:"Tueur classique",team:"evil"};
+ thief.x=300;thief.y=300;target.x=320;target.y=300;other.x=340;other.y=300;
+ useRolePower(game,thief.id,"steal",target.id);
+ assert.equal(useRolePower(game,thief.id,"inspect",other.id).type,"inspect");
+ assert.equal(useRolePower(game,thief.id,"inspect",other.id).type,"inspect");
+});
+test("le Pélican gagne lorsqu'il devient le dernier survivant",()=>{
+ const game=createGame(room()),pelican=game.players[0],target=game.players[1];
+ game.roles[pelican.id]={role:"Pélican",team:"neutral"};game.roles[target.id]={role:"Équipier",team:"good"};
+ for(const p of game.players)if(p.id!==pelican.id&&p.id!==target.id)p.alive=false;
+ pelican.x=300;pelican.y=300;target.x=320;target.y=300;
+ const result=eliminatePlayer(game,pelican.id,target.id);
+ assert.equal(result.bodyId,null);assert.equal(game.status,"finished");assert.equal(game.winner,"neutral");
+});
