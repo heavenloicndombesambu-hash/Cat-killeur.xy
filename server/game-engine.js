@@ -61,7 +61,7 @@ export function publicGame(game,viewerId) {
     players:game.players.map(p=>({id:p.id,nickname:p.nickname,isBot:p.isBot,alive:p.alive,x:p.x,y:p.y})),
     yourRole:viewerRole?{...viewerRole}:null,
     yourTasks:game.tasks[viewerId]||[],killCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.killReadyAt||0,yourPowerCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.powerReadyAt||0,taskProgress:game.taskProgress,totalTasks:game.totalTasks,
-    bodies:game.bodies.map(b=>({id:b.id,reported:b.reported})),holograms:(game.holograms||[]).filter(h=>h.expiresAt>now()).map(h=>({id:h.id,x:h.x,y:h.y,ownerId:h.ownerId,expiresAt:h.expiresAt})),
+    bodies:game.bodies.map(b=>({id:b.id,reported:b.reported})),holograms:(game.holograms||[]).filter(h=>h.expiresAt>now()).map(h=>({id:h.id,x:h.x,y:h.y,ownerId:h.ownerId,path:h.path,createdAt:h.createdAt,expiresAt:h.expiresAt})),
     meeting:game.meeting?{id:game.meeting.id,endsAt:game.meeting.endsAt,submitted:Object.keys(game.meeting.votes).length}:null,
     sabotage:game.sabotage?{type:game.sabotage.type,endsAt:game.sabotage.endsAt,repaired:game.sabotage.repaired}:null,
     winner:game.winner
