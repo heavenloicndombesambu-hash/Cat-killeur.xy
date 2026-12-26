@@ -202,3 +202,13 @@ button:disabled{opacity:.48;cursor:not-allowed}
 
 /* Actions de jeu : élimination clairement différenciée des interactions neutres. */
 .live-actions .action-button.danger{background:linear-gradient(135deg,#a93e4b,#722936);color:#fff;border:1px solid #e27a83;box-shadow:0 3px 0 #4e1b25}.live-actions .action-button.danger:active{transform:translateY(2px);box-shadow:0 1px 0 #4e1b25}.live-actions .action-button:disabled{opacity:.45;cursor:not-allowed}
+
+/* Réglages, classement, spectateur (ajout 2026-12-26) */
+.setting-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 4px;border-bottom:1px solid #ffffff1f;font-weight:700}
+.setting-row input[type="checkbox"]{width:26px;height:26px;accent-color:#2bd8bd}
+.setting-row input[type="range"]{flex:1;max-width:220px;accent-color:#2bd8bd}
+.leaderboard-table{width:100%;border-collapse:collapse}
+.leaderboard-table th,.leaderboard-table td{padding:10px 8px;text-align:left;border-bottom:1px solid #ffffff1f}
+.leaderboard-table th{color:#a5ffea;font-size:12px;letter-spacing:.08em}
+@media (max-width:700px){.leaderboard-table th:nth-child(4),.leaderboard-table td:nth-child(4){display:none}.setting-row{font-size:15px}}
+@media(max-width:620px){.main-nav{grid-template-columns:repeat(4,minmax(0,1fr))}.nav-button.secondary{display:flex}.nav-divider{display:none}}

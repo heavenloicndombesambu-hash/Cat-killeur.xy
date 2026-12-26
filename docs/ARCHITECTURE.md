@@ -1,83 +1,45 @@
 # Architecture technique de CAT KILLEUR
 
 ## Objectif
-Construire un jeu de déduction sociale multijoueur original, avec un client web/mobile et un serveur qui reste l'autorité pour les parties, les rôles, les récompenses et les sauvegardes.
+Jeu de déduction sociale multijoueur original du studio CAT AND COW : client web/mobile (paysage, tactile), serveur Node.js autoritaire pour les parties, les rôles, les récompenses et les sauvegardes.
 
-## État actuel vérifié
-- Client web responsive dans client/, avec menu CAT KILLEUR, navigation et parcours de création/rejoindre un salon.
-- Zone d'entraînement locale dans le navigateur : cour d'école dessinée en Canvas, personnage 2D, commandes tactiles et clavier, caméra centrée sur le personnage.
-- Serveur HTTP Node.js natif dans server/index.js.
-- Route GET /health.
-- API de salons : lister les salons publics, créer un salon, consulter un salon et rejoindre avec un code.
-- Validation serveur du pseudo, de la carte et de la capacité (4 à 20 joueurs).
-- Bots de salon : quantité choisie par l’hôte et difficulté (facile, normal, difficile, impossible, démon). Les bots occupent les places réservées dès la création ; leur IA de jeu reste à développer.
-- Tests automatisés couvrant le démarrage HTTP et le premier parcours de salon.
+## État actuel (26 décembre 2026)
+- **Client** (`client/`) : menu responsive bleu/violet/cyan, Canvas 2D vue du dessus, caméra suiveuse, personnages chat/vache animés (marche, hologramme, corps, marqueurs de tâches, obstacles dessinés), contrôles tactiles et clavier, entraînement local, réglages (sons, musique, vibrations, vitesse) sauvegardés sur l'appareil et sur le compte.
+- **Serveur** (`server/index.js`) : HTTP natif Node ≥ 20, API JSON, Server-Sent Events pour la synchronisation salon/partie, limitation de débit par IP, protection CSRF par en-tête `X-CK-Client`, en-têtes de sécurité.
+- **Moteur** (`server/game-engine.js`) : 22 rôles (16 validés du document officiel + Juge, Médecin, Ingénieur, Scientifique, Sniper, Dodo gardés sur décision du créateur), tâches localisées sur la carte, sabotages/réparations, éliminations avec délais et portées, pouvoirs validés côté serveur, réunions et votes, victoires gentils/méchants/neutres (Dodo, Pélican), collisions avec les décors, bots facile → démon qui vont à leurs objectifs, utilisent leurs pouvoirs, signalent les corps et votent selon des indices publics.
+- **Salons** : 4 à 20 joueurs, publics/privés, code à 6 caractères, bots configurables, prêt, retrait par l'hôte, invitations entre comptes, spectateurs en lecture seule, reconnexion par session restaurée après rechargement.
+- **Mode invité** : créer/rejoindre un salon et lancer une vraie partie multijoueur sans compte et sans base, pseudo temporaire. Comptes, boutique, passe, amis et progression exigent PostgreSQL.
+- **Comptes et progression** (PostgreSQL) : inscription/connexion (scrypt, cookie HttpOnly SameSite=Lax, Secure en production), profil, historique, boutique (skins, animaux, accessoires, décorations de lobby), inventaire/équipement par catégorie, amis et invitations, passe 27 niveaux avec récompenses réclamables, classement public, XP et Cataris après match.
+- **Persistance** : schéma idempotent `database/schema.sql` appliqué au démarrage si `DATABASE_URL` est définie ; salons/parties/événements sauvegardés, parties en cours restaurées au redémarrage. Sans base, routes de compte en 503 propre et mode invité jouable (salons en mémoire).
+- **Tests** : `npm run check` + `npm test` (moteur et serveur, dont parcours multijoueur invité à deux clients sans base).
 
-**Limites actuelles :** les salons sont conservés en mémoire et disparaissent au redémarrage du serveur. L'actualisation du salon est manuelle. Il n'y a pas encore de WebSocket/Socket.IO, de synchronisation automatique, de sortie individuelle du salon, de lancement de partie, de comptes, de base de données, de mouvement, de rôles ni de gameplay. Les bots existent dans les salons, mais ne se déplacent pas encore et ne prennent pas de décisions.
-
-## Architecture cible
-client/
-  index.html
-  styles.css
-  app.js
-server/
-  index.js
-  http/
-  realtime/
-  game/
-  services/
-database/
-  migrations/
-  schema/
-assets/
-  characters/
-  maps/
-  audio/
-tests/
-docs/
-
-Les sous-dossiers sont une cible d'organisation : ils seront créés au moment où leur code sera nécessaire.
+## Limites honnêtes
+- `DATABASE_URL` pas encore raccordée sur Render : comptes/progression indisponibles en production tant que ce n'est pas fait (procédure : `docs/DATABASE_SETUP.md`). Base gratuite de test : expiration le 22 janvier 2027.
+- Illustrations finales/sprites et effets par rôle : rendu Canvas dessiné en code, pas d'assets finaux.
+- Bots : déduction simple sur indices publics, pas de discussion en langage naturel.
+- Pas d'interface d'administration, pas de paiement réel (aucun avantage de gameplay vendu) ; premium du passe débloqué par le champ en base pour l'instant.
+- Vraie partie à plusieurs humains sur iPhone/Android encore à tester avec le créateur.
 
 ## Responsabilités
+- **Client** : affiche l'état du serveur, n'en décide jamais seul.
+- **Serveur** : valide salons, déplacements (vitesse + collisions), actions, rôles, votes, victoires, monnaies, achats ; limite le débit ; jamais de confiance au client pour soldes/propriété.
+- **Données** : PostgreSQL pour le persistant ; secrets uniquement en variables d'environnement, jamais dans Git ni dans un message.
 
-### Client
-- Interface responsive, d'abord navigateur et mobile.
-- Contrôles tactiles et clavier à définir.
-- Affichage de l'état reçu du serveur ; le client ne décide jamais seul du résultat d'une partie.
-- Ressources graphiques et audio séparées du code.
-
-### Serveur
-- Node.js pour HTTP et les API.
-- Temps réel via Socket.IO ou WebSocket après validation de la solution et du coût d'hébergement.
-- Validation serveur des salons, déplacements, actions, rôles, votes, victoires, monnaies et achats.
-- Limitation de débit, validation des entrées et journalisation des actions sensibles.
-- Les salons actuels sont un prototype en mémoire, pas une persistance.
-
-### Données
-- PostgreSQL pour les comptes et la progression persistante.
-- Migrations versionnées et sauvegardes.
-- Mots de passe hachés avec une fonction adaptée ; jamais stockés en clair.
-- Secrets uniquement dans les variables d'environnement de l'hébergement.
-
-## Ordre d'implémentation
-1. Base HTTP, page d'accueil et tests de santé — réalisé.
-2. Contrat de salons et première API HTTP — réalisé, sans temps réel.
-3. Création, code d'invitation, entrée et consultation de salon — première version réalisée.
-4. Synchronisation automatique de deux clients et reconnexion — à faire.
-5. Prototype local de déplacement, caméra et cour d'école — ajouté, tests navigateur à faire.
-6. Première carte multijoueur synchronisée — à faire.
-6. Tâches, interactions, rôles et pouvoirs validés — à faire.
-7. Sabotages, réunions, votes et conditions de victoire — à faire.
-8. Comptes, PostgreSQL et progression — à faire.
-9. Cataris, boutique, inventaire et passe — à faire.
-10. Amis, groupes, messagerie et notifications — à faire.
-11. Sécurité renforcée, tests mobiles/PC et déploiement — à faire.
-
-Chaque étape doit être testée avant de passer à la suivante. Les fonctionnalités non testées restent indiquées comme « à faire ».
+## Phases du document officiel
+1. Architecture et fondations — fait.
+2. Personnage, déplacements, caméra — fait.
+3. Carte et environnement — fait (3 cartes, collisions).
+4. Tâches et gameplay — fait.
+5. Rôles — fait (22 rôles testés).
+6. Multijoueur et serveur — fait (salons, codes, invitations, spectateurs, reconnexion, invité).
+7. Comptes et sauvegardes — code fait, raccordement Render à faire avec le créateur.
+8. Boutique et progression — fait.
+9. Interfaces et animations — fait (sprites finaux restants).
+10. Tests/corrections/déploiement — tests verts ; déploiement après accord pour pousser sur GitHub.
 
 ## Critères de qualité
 - Pas de bouton décoratif présenté comme une fonctionnalité.
 - Pas de fausse sauvegarde ni de données de démonstration présentées comme réelles.
-- Pas de secret dans le dépôt.
+- Aucun secret dans le dépôt.
 - Tests automatisés pour les routes et règles importantes.
-- Test multiclient obligatoire avant de déclarer le multijoueur opérationnel.
+- Test multiclient avant de déclarer le multijoueur opérationnel.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {createGame,publicGame,movePlayer,completeTask,eliminatePlayer,useRolePower,startSabotage,repairSabotage,reportBody,vote,botTurn} from "../server/game-engine.js";
+import {createGame,publicGame,movePlayer,completeTask,eliminatePlayer,useRolePower,startSabotage,repairSabotage,reportBody,vote,botTurn,MAP_OBSTACLES} from "../server/game-engine.js";
 function room(){return{code:"ABC234",map:"École abandonnée",players:Array.from({length:6},(_,i)=>({id:"p"+i,nickname:"Joueur"+i,isBot:i>=4,ready:true,difficulty:"normal"}))};}
 test("création de partie attribue un rôle secret et des tâches",()=>{
  const game=createGame(room());
@@ -12,9 +12,10 @@ test("création de partie attribue un rôle secret et des tâches",()=>{
 test("déplacement et tâches sont validés par le serveur",()=>{
  const game=createGame(room()),p=game.players[0];
  assert.throws(()=>movePlayer(game,p.id,9999,9999),/Position invalide/);
- movePlayer(game,p.id,p.x+20,p.y+10);
+ p.x=300;p.y=300;p.lastMoveAt=0;
+ movePlayer(game,p.id,320,310);
  const good=game.players.find(x=>game.roles[x.id].team==="good");
- if(good){const task=game.tasks[good.id][0];assert.equal(completeTask(game,good.id,task.id).task.completed,true);assert.throws(()=>completeTask(game,good.id,task.id),/déjà terminée/);}
+ if(good){const task=game.tasks[good.id][0];good.x=task.x;good.y=task.y;assert.equal(completeTask(game,good.id,task.id).task.completed,true);assert.throws(()=>completeTask(game,good.id,task.id),/déjà terminée/);}
 });
 test("un méchant peut éliminer une cible proche avec un délai",()=>{
  const game=createGame(room());
@@ -24,6 +25,10 @@ test("un méchant peut éliminer une cible proche avec un délai",()=>{
  const result=eliminatePlayer(game,attacker.id,target.id);
  assert.equal(game.players.find(p=>p.id===target.id).alive,false);
  assert.ok(game.bodies.some(body=>body.id===result.bodyId));
+ const body=game.bodies.find(b=>b.id===result.bodyId);
+ assert.equal(body.x,330);assert.equal(body.y,300);
+ const publicBody=publicGame(game,attacker.id).bodies.find(b=>b.id===result.bodyId);
+ assert.equal(publicBody.x,330);assert.equal(publicBody.y,300);
  assert.throws(()=>eliminatePlayer(game,attacker.id,game.players.find(p=>p.id!==attacker.id&&p.alive).id),/délai/);
 });
 test("un gentil ne peut pas éliminer un autre joueur",()=>{
@@ -234,4 +239,169 @@ test("le Mentaliste dispose de trois essais au total",()=>{
  for(let i=1;i<=3;i++)useRolePower(game,p.id,"guess",game.players[i].id,"Équipier");
  assert.equal(p.guessesUsed,3);
  assert.throws(()=>useRolePower(game,p.id,"guess",game.players[4].id,"Équipier"),/trois essais/);
+});
+
+test("l'Inspecteur audite les tâches réelles d'un joueur proche",()=>{
+ const game=createGame(room()),inspector=game.players[0],target=game.players[1],fake=game.players[2];
+ game.roles[inspector.id]={role:"Inspecteur",team:"good"};
+ game.roles[target.id]={role:"Équipier",team:"good"};
+ game.roles[fake.id]={role:"Faussaire",team:"evil"};
+ game.tasks[target.id]=[{id:"t1",name:"Tâche",room:"Salle",reward:1,completed:true},{id:"t2",name:"Tâche 2",room:"Salle",reward:1,completed:false}];
+ game.tasks[fake.id]=[];
+ inspector.x=300;inspector.y=300;target.x=330;target.y=300;fake.x=340;fake.y=300;
+ const result=useRolePower(game,inspector.id,"audit",target.id);
+ assert.equal(result.type,"audit");assert.equal(result.tasksCompleted,1);assert.equal(result.tasksTotal,2);
+ assert.equal(result.role,undefined);
+ assert.throws(()=>useRolePower(game,inspector.id,"audit",fake.id),/rechargé/);
+});
+test("le Journaliste publie un scoop visible par tous sans révéler de rôle",()=>{
+ const game=createGame(room()),journalist=game.players[0],target=game.players[1];
+ game.roles[journalist.id]={role:"Journaliste",team:"good"};
+ game.roles[target.id]={role:"Faussaire",team:"evil"};
+ journalist.x=300;journalist.y=300;target.x=800;target.y=600;
+ assert.throws(()=>useRolePower(game,journalist.id,"scoop",target.id),/trop loin/);
+ target.x=420;target.y=420;
+ const result=useRolePower(game,journalist.id,"scoop",target.id);
+ assert.equal(result.type,"scoop");assert.equal(result.zone,"sud-ouest");
+ const view=publicGame(game,game.players[2].id);
+ assert.equal(view.articles.length,1);
+ assert.ok(view.articles[0].text.includes(target.nickname));
+ assert.equal(view.articles[0].text.includes("Faussaire"),false);
+ assert.throws(()=>useRolePower(game,journalist.id,"scoop",target.id),/rechargé/);
+});
+test("le Faussaire fait passer un innocent pour un méchant auprès du Détective",()=>{
+ const game=createGame(room()),forger=game.players[0],innocent=game.players[1],detective=game.players[2];
+ game.roles[forger.id]={role:"Faussaire",team:"evil"};
+ game.roles[innocent.id]={role:"Équipier",team:"good"};
+ game.roles[detective.id]={role:"Détective",team:"good"};
+ forger.x=300;forger.y=300;innocent.x=330;innocent.y=300;detective.x=340;detective.y=300;
+ const forged=useRolePower(game,forger.id,"forge",innocent.id);
+ assert.equal(forged.type,"forge");assert.ok(innocent.framedUntil>Date.now());
+ const inspection=useRolePower(game,detective.id,"inspect",innocent.id);
+ assert.equal(inspection.team,"evil");
+ assert.throws(()=>useRolePower(game,forger.id,"forge",innocent.id),/rechargé/);
+});
+test("les nouveaux rôles sont dans le catalogue et un gentil ne peut pas fausser",()=>{
+ const game=createGame(room()),player=game.players[0],target=game.players[1];
+ game.roles[player.id]={role:"Journaliste",team:"good"};
+ player.x=300;player.y=300;target.x=320;target.y=300;
+ assert.throws(()=>useRolePower(game,player.id,"forge",target.id),/ne possède pas/);
+});
+
+function inExpandedObstacle(x,y){return MAP_OBSTACLES.some(o=>x>o.x-14&&x<o.x+o.w+14&&y>o.y-14&&y<o.y+o.h+14);}
+test("les obstacles bloquent le passage mais on peut les contourner",()=>{
+ const game=createGame(room()),p=game.players[0];
+ assert.equal(MAP_OBSTACLES.length,19);
+ assert.ok(MAP_OBSTACLES.some(o=>o.label==="Fontaine"));
+ assert.equal(publicGame(game,p.id).obstacles.length,19);
+ // Bureau de la pièce haut-gauche : impossible de traverser.
+ p.x=163;p.y=70;p.lastMoveAt=0;
+ assert.throws(()=>movePlayer(game,p.id,163,150),/Un obstacle bloque le passage/);
+ // Contournement par la droite de la rangée de bureaux.
+ p.lastMoveAt=0;movePlayer(game,p.id,260,70);
+ p.lastMoveAt=0;movePlayer(game,p.id,260,160);
+ p.lastMoveAt=0;movePlayer(game,p.id,163,160);
+ assert.equal(p.x,163);assert.equal(p.y,160);
+ // Fontaine centrale.
+ p.x=400;p.y=350;p.lastMoveAt=0;
+ assert.throws(()=>movePlayer(game,p.id,500,350),/Un obstacle bloque le passage/);
+});
+test("les spawns et la destination du passage technique sont hors obstacle",()=>{
+ for(let i=0;i<20;i++){
+  const game=createGame(room());
+  for(const p of game.players)assert.equal(inExpandedObstacle(p.x,p.y),false);
+ }
+ const game=createGame(room()),engineer=game.players[0];
+ game.roles[engineer.id]={role:"Ingénieur",team:"good"};
+ engineer.x=500;engineer.y=180;
+ useRolePower(game,engineer.id,"vent");
+ assert.equal(inExpandedObstacle(engineer.x,engineer.y),false);
+});
+test("une tâche trop loin est refusée, sur place elle est acceptée",()=>{
+ const game=createGame(room());
+ const good=game.players.find(p=>game.roles[p.id].team==="good");
+ for(const p of game.players)for(const task of game.tasks[p.id]||[]){
+  assert.ok(Number.isFinite(task.x)&&Number.isFinite(task.y));
+  assert.equal(inExpandedObstacle(task.x,task.y),false);
+ }
+ const task=game.tasks[good.id][0];
+ good.x=task.x<500?900:100;good.y=task.y<350?640:60;
+ assert.throws(()=>completeTask(game,good.id,task.id),new RegExp(task.room));
+ assert.equal(task.completed,false);
+ good.x=task.x;good.y=task.y;
+ assert.equal(completeTask(game,good.id,task.id).task.completed,true);
+ // La vue publique expose le point de la tâche.
+ const viewTask=publicGame(game,good.id).yourTasks.find(t=>t.id===task.id);
+ assert.equal(viewTask.x,task.x);assert.equal(viewTask.y,task.y);
+});
+test("un bot gentil progresse vers sa tâche sans la terminer de loin",()=>{
+ const game=createGame(room()),bot=game.players[4];
+ game.players[5].alive=false;
+ game.roles[game.players[0].id]={role:"Tueur classique",team:"evil"};
+ game.players[0].x=900;game.players[0].y=650;
+ for(const p of game.players.slice(1,4)){game.roles[p.id]={role:"Équipier",team:"good"};p.x=900;p.y=100;}
+ game.roles[bot.id]={role:"Équipier",team:"good"};
+ game.tasks[bot.id]=[{id:"classer-livres",name:"Classer les livres",room:"Bibliothèque",reward:1,x:163,y:185,completed:false}];
+ bot.x=400;bot.y=185;
+ const before=Math.hypot(bot.x-163,bot.y-185);
+ botTurn(game);
+ const after=Math.hypot(bot.x-163,bot.y-185);
+ assert.ok(after<before);
+ assert.equal(game.tasks[bot.id][0].completed,false);
+});
+test("un bot signale un corps proche et ouvre la réunion",()=>{
+ const game=createGame(room()),bot=game.players[4],victim=game.players[1];
+ game.players[5].alive=false;
+ game.roles[game.players[0].id]={role:"Tueur classique",team:"evil"};
+ game.players[0].x=900;game.players[0].y=650;
+ game.roles[bot.id]={role:"Équipier",team:"good"};
+ game.roles[victim.id]={role:"Équipier",team:"good"};
+ victim.alive=false;victim.x=330;victim.y=300;
+ bot.x=300;bot.y=300;
+ game.bodies.push({id:"body-bot",playerId:victim.id,reported:false,x:330,y:300,createdAt:Date.now()});
+ botTurn(game);
+ assert.equal(game.bodies[0].reported,true);
+ assert.ok(game.meeting);
+});
+test("les bots votent pendant la réunion",()=>{
+ const game=createGame(room());
+ game.roles[game.players[4].id]={role:"Équipier",team:"good"};
+ game.roles[game.players[5].id]={role:"Tueur classique",team:"evil"};
+ game.meeting={id:"meeting-bots",startedAt:Date.now()-40000,endsAt:Date.now()+5000,votes:{},skip:[]};
+ botTurn(game);
+ assert.ok(game.meeting);
+ assert.ok(game.meeting.votes[game.players[4].id]);
+ assert.ok(game.meeting.votes[game.players[5].id]);
+});
+test("un bot méchant n'élimine pas hors de portée mais se rapproche",()=>{
+ const game=createGame(room()),bot=game.players[4],target=game.players[1];
+ game.players[5].alive=false;
+ game.roles[bot.id]={role:"Tueur classique",team:"evil"};
+ bot.difficulty="difficile";
+ bot.x=300;bot.y=180;
+ for(const p of game.players){if(p.id!==bot.id&&p.id!==target.id&&p.alive){game.roles[p.id]={role:"Équipier",team:"good"};p.x=100;p.y=650;}}
+ game.roles[target.id]={role:"Équipier",team:"good"};
+ target.x=600;target.y=180;
+ const before=Math.hypot(bot.x-target.x,bot.y-target.y);
+ botTurn(game);
+ assert.equal(target.alive,true);
+ assert.equal(game.bodies.length,0);
+ assert.ok(Math.hypot(bot.x-target.x,bot.y-target.y)<before);
+});
+
+test("la victoire par les tâches reste possible après la mort d'un gentil",()=>{
+ const game=createGame(room());
+ const goods=game.players.filter(p=>game.roles[p.id].team==="good");
+ assert.ok(goods.length>=2);
+ // Un gentil meurt avec toutes ses tâches non faites.
+ goods[0].alive=false;
+ // Les gentils en vie terminent toutes leurs tâches sur place.
+ for(const good of goods.slice(1)){
+   for(const task of game.tasks[good.id]){
+     good.x=task.x;good.y=task.y;
+     if(game.status==="playing")completeTask(game,good.id,task.id);
+   }
+ }
+ assert.equal(game.status,"finished");
+ assert.equal(game.winner,"good");
 });

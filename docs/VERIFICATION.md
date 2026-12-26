@@ -144,3 +144,25 @@ Le passe affiche une progression sauvegardée dans `battle_pass_progress`, mais 
 - **Voleur** : copie le rôle d'un joueur proche pendant 30 s ; pas de recharge pour utiliser ses pouvoirs copiés.
 - **Tests automatiques** : le workflow GitHub Actions du commit `a2dd3ab86d4cbd9c3190b95eaae7aa0076b6feb7` a terminé avec succès (vérification de syntaxe et `npm test`). Les rôles doivent encore être testés en parties réelles à plusieurs joueurs.
 - **Limites connues** : les bots n'exploitent pas encore intelligemment tous les pouvoirs ; l'équilibrage des chances d'attribution et les animations spécifiques à chaque pouvoir restent à approfondir.
+
+## Rôles Inspecteur, Journaliste et Faussaire — 26 décembre 2026
+
+Décision de Heaven-Loïc : garder les 6 rôles déjà codés (Juge, Médecin, Ingénieur, Scientifique, Sniper, Dodo) et ajouter les 3 rôles validés manquants. Aucun code existant supprimé.
+
+- **Inspecteur (gentil) — créé** : audit d'un joueur proche (220 unités) : nombre de tâches réellement terminées / total, et si une tâche a été terminée dans les 60 dernières secondes. Ne révèle ni rôle ni équipe. Recharge : 45 secondes.
+- **Journaliste (gentil) — créé** : scoop sur un joueur proche (300 unités) : publie un article visible par tous indiquant la zone de la carte (nord/sud, est/ouest) où le joueur a été aperçu. Ne révèle ni rôle ni équipe. Recharge : 60 secondes.
+- **Faussaire (méchant) — créé** : fausse preuve sur un joueur proche (220 unités) : pendant 30 secondes, l'inspection du Détective le montre dans l'équipe des méchants. Recharge : 60 secondes. Le Voleur peut aussi copier ce pouvoir.
+- **Correction additive** : l'endpoint pouvoir transmet désormais `guessRole` au moteur (le Mentaliste ne pouvait pas deviner via l'API).
+- **Bots** : les bots gentils font leurs tâches et les bots méchants éliminent, donc les 3 nouveaux rôles sont joués par les bots comme les autres ; ils n'utilisent pas encore leurs pouvoirs spécifiques intelligemment (limite déjà connue).
+- **Tests automatiques** : 4 tests ajoutés (audit, scoop public sans révélation, fausse preuve contre le Détective, refus d'un gentil). `npm run check` OK, `npm test` : 33/33 réussis.
+- **À valider** : test en partie réelle à plusieurs joueurs et équilibrage des recharges. Rien n'a été poussé sur GitHub à cette étape.
+
+## 26 décembre 2026 — phases restantes terminées en local (non poussé)
+- Collisions avec les décors (19 obstacles), tâches localisées à terminer sur place, corps positionnés et dessinés.
+- Bots : objectifs, pouvoirs, signalement des corps, votes selon indices publics, éliminations à portée/cooldown uniquement.
+- Mode invité multijoueur sans compte ni base : créer/rejoindre par code/lancer une vraie partie ; spectateurs lecture seule ; invitations entre amis (compte requis).
+- Sécurité : CSRF par en-tête, limitation de débit par IP, en-têtes de sécurité.
+- Passe de combat réclamable (Cataris/objets), classement public, boutique par catégories (skins/animaux/accessoires/décorations), réglages sauvegardés.
+- Client : invité sans compte forcé, réglages réels, classement, invitations, spectateur, animation de marche, marqueurs de tâches/corps/obstacles, navigation mobile complète.
+- Vérifié : `npm run check` OK, `npm test` 43/43, parcours HTTP réel à deux invités + spectateur sans base.
+- Reste : raccorder `DATABASE_URL` sur Render avec le créateur (docs/DATABASE_SETUP.md), tester les chemins base en production, vraie partie à plusieurs humains, sprites finaux.

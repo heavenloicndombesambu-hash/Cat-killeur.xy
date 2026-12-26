@@ -2,20 +2,81 @@
 import { randomUUID } from "node:crypto";
 
 export const ROLE_CATALOG = Object.freeze({
-  good:["Équipier","Détective","Médecin","Ingénieur","Juge","Shérif","Scientifique","Protecteur","Infirmier"],
-  evil:["Tueur classique","Métamorphe","Ninja","Sniper","Hologramme"],
+  good:["Équipier","Détective","Médecin","Ingénieur","Juge","Shérif","Scientifique","Protecteur","Infirmier","Inspecteur","Journaliste"],
+  evil:["Tueur classique","Métamorphe","Ninja","Sniper","Hologramme","Faussaire"],
   neutral:["Dodo","Pélican","Mentaliste","Death Note","Voleur"]
 });
+// Chaque tâche a un point précis sur la carte (dans une pièce cohérente, hors obstacle) :
+// il faut s'en approcher pour la terminer.
 const TASKS = Object.freeze([
-  {id:"classer-livres",name:"Classer les livres",room:"Bibliothèque",reward:1},
-  {id:"reparer-lumiere",name:"Réparer la lumière",room:"Couloir",reward:1},
-  {id:"ranger-cantine",name:"Ranger la cantine",room:"Cantine",reward:1},
-  {id:"arroser-plantes",name:"Arroser les plantes",room:"Cour",reward:1},
-  {id:"nettoyer-aquarium",name:"Nettoyer l'aquarium",room:"Salle humide",reward:1},
-  {id:"trier-cahiers",name:"Trier les cahiers",room:"Salle 1",reward:1},
-  {id:"reparer-horloge",name:"Régler l'horloge",room:"Salle 2",reward:1},
-  {id:"ranger-cartons",name:"Ranger les cartons",room:"Réserve",reward:1}
+  {id:"classer-livres",name:"Classer les livres",room:"Bibliothèque",reward:1,x:163,y:185},
+  {id:"reparer-lumiere",name:"Réparer la lumière",room:"Couloir",reward:1,x:500,y:120},
+  {id:"ranger-cantine",name:"Ranger la cantine",room:"Cantine",reward:1,x:837,y:185},
+  {id:"arroser-plantes",name:"Arroser les plantes",room:"Cour",reward:1,x:500,y:485},
+  {id:"nettoyer-aquarium",name:"Nettoyer l'aquarium",room:"Salle humide",reward:1,x:163,y:615},
+  {id:"trier-cahiers",name:"Trier les cahiers",room:"Salle 1",reward:1,x:70,y:60},
+  {id:"reparer-horloge",name:"Régler l'horloge",room:"Salle 2",reward:1,x:837,y:60},
+  {id:"ranger-cartons",name:"Ranger les cartons",room:"Réserve",reward:1,x:837,y:615}
 ]);
+// Obstacles de la carte 1000x700, alignés sur ce que dessine le client :
+// les bureaux des 4 pièces des coins, la fontaine centrale et les arbres.
+// La fontaine (ellipse) et les arbres (cercles) sont approchés par des rectangles.
+export const PLAYER_RADIUS = 14;
+export const MAP_OBSTACLES = Object.freeze((() => {
+  const obstacles = [];
+  for (const room of [{x:28,y:28},{x:702,y:28},{x:28,y:452},{x:702,y:452}]) {
+    for (let i=0;i<3;i++) obstacles.push({x:room.x+34+i*66,y:room.y+72,w:42,h:26,label:"Bureau"});
+  }
+  obstacles.push({x:500-68,y:350-43,w:136,h:86,label:"Fontaine"});
+  for (const [cx,cy] of [[315,90],[680,100],[320,590],[680,585],[900,350],[100,350]]) {
+    obstacles.push({x:cx-17,y:cy-17,w:34,h:34,label:"Arbre"});
+  }
+  return obstacles.map(o=>Object.freeze(o));
+})());
+// Destinations du passage technique de l'Ingénieur : toutes hors obstacle.
+const VENT_DESTINATIONS = Object.freeze([
+  {x:70,y:60},{x:930,y:60},{x:70,y:640},{x:930,y:640},{x:500,y:180}
+]);
+const TASK_RANGE = 190;
+// Un point est bloqué s'il est dans un obstacle élargi du rayon du joueur.
+function pointInObstacle(x,y,margin=PLAYER_RADIUS){
+  return MAP_OBSTACLES.some(o=>x>o.x-margin&&x<o.x+o.w+margin&&y>o.y-margin&&y<o.y+o.h+margin);
+}
+// Vrai si le segment traverse l'intérieur d'un obstacle élargi du rayon du joueur.
+// Frôler un bord est permis, et un joueur déjà dans un obstacle peut en sortir.
+function segmentBlocked(x1,y1,x2,y2){
+  for (const o of MAP_OBSTACLES) {
+    const minX=o.x-PLAYER_RADIUS,maxX=o.x+o.w+PLAYER_RADIUS,minY=o.y-PLAYER_RADIUS,maxY=o.y+o.h+PLAYER_RADIUS;
+    const startInside=x1>minX&&x1<maxX&&y1>minY&&y1<maxY;
+    const endInside=x2>minX&&x2<maxX&&y2>minY&&y2<maxY;
+    if (startInside&&!endInside) continue; // sortie d'obstacle toujours permise
+    // Découpage du segment par le rectangle (Liang-Barsky).
+    const dx=x2-x1,dy=y2-y1;
+    let t0=0,t1=1,clipped=true;
+    for (const [p,q] of [[-dx,x1-minX],[dx,maxX-x1],[-dy,y1-minY],[dy,maxY-y1]]) {
+      if (p===0) { if (q<0) { clipped=false; break; } }
+      else {
+        const r=q/p;
+        if (p<0) { if (r>t1) { clipped=false; break; } if (r>t0) t0=r; }
+        else { if (r<t0) { clipped=false; break; } if (r<t1) t1=r; }
+      }
+    }
+    if (!clipped||t0>t1) continue;
+    // Bloqué seulement si un point du segment découpé est strictement à l'intérieur.
+    const tm=(t0+t1)/2,mx=x1+dx*tm,my=y1+dy*tm;
+    if (mx>minX&&mx<maxX&&my>minY&&my<maxY) return true;
+  }
+  return false;
+}
+// Point de spawn garanti hors obstacle (tirage rejeté, repli sur des points sûrs).
+function safeSpawn(index){
+  for (let attempt=0;attempt<60;attempt++) {
+    const x=Math.round(100+Math.random()*800),y=Math.round(100+Math.random()*500);
+    if (!pointInObstacle(x,y)) return {x,y};
+  }
+  const fallbacks=[{x:500,y:180},{x:400,y:180},{x:600,y:180},{x:500,y:520},{x:400,y:520},{x:600,y:520}];
+  return fallbacks[index%fallbacks.length];
+}
 const EVIL_BY_COUNT = [[6,1],[10,2],[15,3],[20,4]];
 const now = () => Date.now();
 const pick = values => values[Math.floor(Math.random()*values.length)];
@@ -49,9 +110,9 @@ export function createGame(room) {
   for(const p of good){assignments[p.id]=shuffle(TASKS).slice(0,taskCount).map(t=>({...t,completed:false}));}
   return {
     id:randomUUID(),roomCode:room.code,map:room.map,status:"playing",startedAt:now(),
-    players:room.players.map(p=>({id:p.id,nickname:p.nickname,accountId:p.accountId||null,isBot:!!p.isBot,difficulty:p.difficulty||"normal",alive:true,lives:2,x:Math.round(100+Math.random()*800),y:Math.round(100+Math.random()*500),lastActionAt:now()})),
+    players:room.players.map((p,index)=>({id:p.id,nickname:p.nickname,accountId:p.accountId||null,isBot:!!p.isBot,difficulty:p.difficulty||"normal",alive:true,lives:2,...safeSpawn(index),lastActionAt:now()})),
     roles, tasks:assignments, taskProgress:0, totalTasks:good.length*taskCount,
-    bodies:[], holograms:[], judgePowerUsed:{}, meeting:null, sabotage:null, events:[], winner:null, turn:0
+    bodies:[], holograms:[], articles:[], judgePowerUsed:{}, meeting:null, sabotage:null, events:[], winner:null, turn:0
   };
 }
 export function publicGame(game,viewerId) {
@@ -60,8 +121,10 @@ export function publicGame(game,viewerId) {
     id:game.id,roomCode:game.roomCode,map:game.map,status:game.status,
     players:game.players.filter(p=>p.id===viewerId||!(p.invisibleUntil>now())).map(p=>({id:p.id,nickname:p.disguiseUntil>now()&&p.disguiseName?p.disguiseName:p.nickname,isBot:p.isBot,alive:p.alive,x:p.x,y:p.y,disguised:!!(p.disguiseUntil>now())})),
     yourRole:viewerRole?{...viewerRole}:null,
-    yourTasks:game.tasks[viewerId]||[],yourStolenRole:game.players.find(p=>p.id===viewerId)?.stolenUntil>now()?game.players.find(p=>p.id===viewerId)?.stolenRole:null,yourGuessesUsed:game.players.find(p=>p.id===viewerId)?.guessesUsed||0,yourGuessMistakes:game.players.find(p=>p.id===viewerId)?.guessMistakes||0,yourLives:game.players.find(p=>p.id===viewerId)?.lives??null,killCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.killReadyAt||0,yourPowerCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.powerReadyAt||0,taskProgress:game.taskProgress,totalTasks:game.totalTasks,
-    bodies:game.bodies.map(b=>({id:b.id,reported:b.reported})),holograms:(game.holograms||[]).filter(h=>h.expiresAt>now()).map(h=>({id:h.id,x:h.x,y:h.y,ownerId:h.ownerId,path:h.path,createdAt:h.createdAt,expiresAt:h.expiresAt})),
+    yourTasks:game.tasks[viewerId]||[],yourStolenRole:game.players.find(p=>p.id===viewerId)?.stolenUntil>now()?game.players.find(p=>p.id===viewerId)?.stolenRole:null,yourGuessesUsed:game.players.find(p=>p.id===viewerId)?.guessesUsed||0,yourGuessMistakes:game.players.find(p=>p.id===viewerId)?.guessMistakes||0,yourLives:game.players.find(p=>p.id===viewerId)?.lives??null,killCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.killReadyAt||0,yourPowerCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.powerReadyAt||0,taskProgress:game.taskProgress,totalTasks:effectiveTotalTasks(game),
+    obstacles:MAP_OBSTACLES.map(o=>({...o})),
+    bodies:game.bodies.map(b=>({id:b.id,reported:b.reported,x:Number.isFinite(b.x)?b.x:null,y:Number.isFinite(b.y)?b.y:null})),holograms:(game.holograms||[]).filter(h=>h.expiresAt>now()).map(h=>({id:h.id,x:h.x,y:h.y,ownerId:h.ownerId,path:h.path,createdAt:h.createdAt,expiresAt:h.expiresAt})),
+    articles:(game.articles||[]).slice(-3).map(a=>({id:a.id,at:a.at,text:a.text})),
     meeting:game.meeting?{id:game.meeting.id,endsAt:game.meeting.endsAt,submitted:Object.keys(game.meeting.votes).length}:null,
     sabotage:game.sabotage?{type:game.sabotage.type,endsAt:game.sabotage.endsAt,repaired:game.sabotage.repaired}:null,
     winner:game.winner
@@ -69,20 +132,39 @@ export function publicGame(game,viewerId) {
 }
 function alive(game,id){return game.players.find(p=>p.id===id&&p.alive);}
 function event(game,type,data={}){game.events.push({id:randomUUID(),type,at:now(),...data});if(game.events.length>80)game.events.shift();}
+// Total de tâches réellement finissable : celles déjà faites + celles des gentils encore en vie.
+// Sans ça, la mort d'un gentil rendait la victoire par les tâches impossible.
+export function effectiveTotalTasks(game){
+  let total=0;
+  for(const player of game.players){
+    const tasks=game.tasks[player.id]||[];
+    total+=tasks.filter(t=>t.completed).length;
+    if(player.alive&&game.roles[player.id]?.team==="good")total+=tasks.filter(t=>!t.completed).length;
+  }
+  return total;
+}
+function checkTaskWin(game){
+  const total=effectiveTotalTasks(game);
+  if(game.status==="playing"&&total>0&&game.taskProgress>=total){game.status="finished";game.winner="good";event(game,"win",{winner:"good",reason:"tasks"});return true;}
+  return false;
+}
 export function movePlayer(game,playerId,x,y){
   const player=alive(game,playerId);if(game.status!=="playing"||!player)throw new Error("Déplacement impossible.");
   if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>1000||y<0||y>700)throw new Error("Position invalide.");
   if(Math.hypot(x-player.x,y-player.y)>115)throw new Error("Déplacement trop rapide.");
-  if(now()-(player.lastMoveAt||0)<70)throw new Error("Déplacement trop rapide.");player.x=x;player.y=y;player.lastActionAt=now();player.lastMoveAt=now();event(game,"move",{playerId,x,y});return player;
+  if(now()-(player.lastMoveAt||0)<70)throw new Error("Déplacement trop rapide.");
+  if(segmentBlocked(player.x,player.y,x,y))throw new Error("Un obstacle bloque le passage.");
+  player.x=x;player.y=y;player.lastActionAt=now();player.lastMoveAt=now();event(game,"move",{playerId,x,y});return player;
 }
 export function completeTask(game,playerId,taskId){
   const player=alive(game,playerId);const role=game.roles[playerId];
   if(game.status!=="playing"||!player||role?.team!=="good")throw new Error("Seuls les joueurs de l'équipe des gentils peuvent accomplir les tâches.");
   const task=game.tasks[playerId]?.find(t=>t.id===taskId);if(!task)throw new Error("Tâche introuvable.");
   if(task.completed)throw new Error("Cette tâche est déjà terminée.");
+  if(Number.isFinite(task.x)&&Number.isFinite(task.y)&&Math.hypot(player.x-task.x,player.y-task.y)>TASK_RANGE)throw new Error("Tu es trop loin : va dans "+task.room+" pour faire cette tâche.");
   task.completed=true;game.taskProgress++;event(game,"task",{playerId,taskId});
-  if(game.taskProgress>=game.totalTasks){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}
-  return {task,taskProgress:game.taskProgress,totalTasks:game.totalTasks};
+  checkTaskWin(game);
+  return {task,taskProgress:game.taskProgress,totalTasks:effectiveTotalTasks(game)};
 }
 export function eliminatePlayer(game,playerId,targetId){
   const attacker=alive(game,playerId),target=alive(game,targetId);
@@ -91,7 +173,7 @@ export function eliminatePlayer(game,playerId,targetId){
   const isSheriff=attackerRole?.role==="Shérif"&&attackerRole?.team==="good";
   const nowAt=now();
   const neutralAttacker=attackerRole?.team==="neutral"&&["Pélican","Death Note"].includes(attackerRole?.role);
-  const thiefAttacker=attackerRole?.role==="Voleur"&&attacker.stolenUntil>nowAt&&["Tueur classique","Métamorphe","Ninja","Sniper","Hologramme","Shérif","Pélican","Death Note"].includes(attacker.stolenRole);
+  const thiefAttacker=attackerRole?.role==="Voleur"&&attacker.stolenUntil>nowAt&&["Tueur classique","Métamorphe","Ninja","Sniper","Hologramme","Faussaire","Shérif","Pélican","Death Note"].includes(attacker.stolenRole);
   if(attackerRole?.team!=="evil"&&!isSheriff&&!neutralAttacker&&!thiefAttacker)throw new Error("Ton rôle ne permet pas cette élimination.");
   if(game.meeting)throw new Error("Attends la fin du vote.");
   if(attackerRole?.team==="evil"&&game.roles[targetId]?.team==="evil")throw new Error("Tu ne peux pas éliminer un allié.");
@@ -104,7 +186,7 @@ export function eliminatePlayer(game,playerId,targetId){
   if(isSheriff&&game.roles[targetId]?.team!=="evil"){
     attacker.alive=false;
     attacker.killReadyAt=nowAt+25000;
-    const body={id:randomUUID(),playerId:attacker.id,reported:false};
+    const body={id:randomUUID(),playerId:attacker.id,reported:false,x:attacker.x,y:attacker.y,createdAt:nowAt};
     game.bodies.push(body);
     event(game,"sheriff-mistake",{playerId,targetId,bodyId:body.id});
     const living=game.players.filter(p=>p.alive),evilCount=living.filter(p=>game.roles[p.id]?.team==="evil").length;
@@ -115,7 +197,7 @@ export function eliminatePlayer(game,playerId,targetId){
   if(game.roles[target.id]?.role==="Pélican"&&(target.lives??2)>1){target.lives=(target.lives??2)-1;target.protectedUntil=nowAt+1500;attacker.killReadyAt=nowAt+25000;event(game,"pelican-life",{playerId:attacker.id,targetId:target.id,lives:target.lives});return {pelicanLife:true,lives:target.lives,cooldownEndsAt:attacker.killReadyAt};}
   target.alive=false;
   const pelican=attackerRole?.role==="Pélican";
-  const body=pelican?null:{id:randomUUID(),playerId:target.id,reported:false};
+  const body=pelican?null:{id:randomUUID(),playerId:target.id,reported:false,x:target.x,y:target.y,createdAt:nowAt};
   if(body)game.bodies.push(body);
   attacker.killReadyAt=nowAt+(attackerRole?.role==="Voleur"?0:attackerRole?.role==="Death Note"?90000:pelican?20000:25000);
   event(game,pelican?"pelican-devour":isSheriff?"sheriff-shot":"elimination",{playerId,targetId:target.id,bodyId:body?.id||null});
@@ -134,7 +216,7 @@ export function useRolePower(game,playerId,power,targetId,guessRole){
   const noCooldown=["Mentaliste","Voleur"].includes(baseRole);
   if(!noCooldown&&(player.powerReadyAt||0)>nowAt)throw new Error("Ton pouvoir n'est pas encore rechargé.");
   const target=["hologram","vent","vanish","disguise"].includes(power)?player:targetId==="self"?player:alive(game,targetId);
-  if(["protect","inspect","diagnostic","trace","guess","steal"].includes(power)&&!target)throw new Error("Cible indisponible.");
+  if(["protect","inspect","diagnostic","trace","guess","steal","audit","scoop","forge"].includes(power)&&!target)throw new Error("Cible indisponible.");
   const distance=target?Math.hypot(player.x-target.x,player.y-target.y):0;
   if(power==="protect"){
     if(!["Médecin","Protecteur"].includes(role))throw new Error("Ce rôle ne possède pas ce pouvoir.");
@@ -146,7 +228,7 @@ export function useRolePower(game,playerId,power,targetId,guessRole){
     if(role!=="Détective")throw new Error("Ce rôle ne possède pas ce pouvoir.");
     if(distance>220)throw new Error("La cible est trop loin.");
     player.powerReadyAt=nowAt+35000;event(game,"inspection",{playerId,targetId:target.id});
-    return {type:"inspect",target:target.nickname,team:game.roles[target.id]?.team||"unknown",cooldownEndsAt:player.powerReadyAt};
+    return {type:"inspect",target:target.nickname,team:(target.framedUntil||0)>nowAt?"evil":game.roles[target.id]?.team||"unknown",cooldownEndsAt:player.powerReadyAt};
   }
   if(power==="diagnostic"){
     if(role!=="Infirmier")throw new Error("Ce rôle ne possède pas ce pouvoir.");
@@ -166,7 +248,7 @@ export function useRolePower(game,playerId,power,targetId,guessRole){
   }
   if(power==="vent"){
     if(role!=="Ingénieur")throw new Error("Ce rôle ne possède pas ce pouvoir.");
-    const destinations=[{x:140,y:120},{x:850,y:120},{x:140,y:580},{x:850,y:580},{x:500,y:350}];
+    const destinations=VENT_DESTINATIONS;
     const dest=destinations.reduce((best,p)=>Math.hypot(p.x-player.x,p.y-player.y)>Math.hypot(best.x-player.x,best.y-player.y)?p:best,destinations[0]);
     player.x=dest.x;player.y=dest.y;player.powerReadyAt=nowAt+45000;event(game,"vent",{playerId,x:dest.x,y:dest.y});return {type:"vent",cooldownEndsAt:player.powerReadyAt};
   }
@@ -198,8 +280,8 @@ export function useRolePower(game,playerId,power,targetId,guessRole){
     if(distance>250)throw new Error("La cible est trop loin.");
     if(!Object.values(ROLE_CATALOG).flat().includes(guessRole))throw new Error("Rôle proposé invalide.");
     player.guessesUsed=(player.guessesUsed||0)+1;const correct=game.roles[target.id]?.role===guessRole;
-    if(!correct){player.guessMistakes=(player.guessMistakes||0)+1;if(player.guessMistakes>=2){player.alive=false;event(game,"mentalist-failed",{playerId,targetId:target.id});}}
-    else{if(game.roles[target.id]?.role==="Pélican"&&(target.lives??2)>1){target.lives=1;}else target.alive=false;event(game,"mentalist-correct",{playerId,targetId:target.id});const living=game.players.filter(p=>p.alive),evilAlive=living.filter(p=>game.roles[p.id]?.team==="evil").length;if(!evilAlive){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}else if(evilAlive>=living.length-evilAlive){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil"});}}
+    if(!correct){player.guessMistakes=(player.guessMistakes||0)+1;if(player.guessMistakes>=2){player.alive=false;const body={id:randomUUID(),playerId:player.id,x:player.x,y:player.y,createdAt:nowAt,reported:false};game.bodies.push(body);event(game,"mentalist-failed",{playerId,targetId:target.id,bodyId:body.id});}}
+    else{if(game.roles[target.id]?.role==="Pélican"&&(target.lives??2)>1){target.lives=1;}else{target.alive=false;const body={id:randomUUID(),playerId:target.id,x:target.x,y:target.y,createdAt:nowAt,reported:false};game.bodies.push(body);}event(game,"mentalist-correct",{playerId,targetId:target.id});const living=game.players.filter(p=>p.alive),evilAlive=living.filter(p=>game.roles[p.id]?.team==="evil").length;if(!evilAlive){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}else if(evilAlive>=living.length-evilAlive){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil"});}}
     event(game,"mentalist-guess",{playerId,targetId:target.id,correct,guessRole});
     if(!player.alive){const living=game.players.filter(p=>p.alive),evilAlive=living.filter(p=>game.roles[p.id]?.team==="evil").length;if(!evilAlive){game.status="finished";game.winner="good";event(game,"win",{winner:"good"});}else if(evilAlive>=living.length-evilAlive){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil"});}}
     return {type:"guess",correct,remainingMistakes:Math.max(0,2-(player.guessMistakes||0)),guessesLeft:Math.max(0,3-(player.guessesUsed||0)),target:target.nickname};
@@ -209,6 +291,30 @@ export function useRolePower(game,playerId,power,targetId,guessRole){
     if(distance>180)throw new Error("La cible est trop loin.");
     const stolen=game.roles[target.id]?.role;player.stolenRole=stolen;player.stolenUntil=nowAt+30000;event(game,"steal",{playerId,targetId:target.id,stolenRole:stolen});
     return {type:"steal",target:target.nickname,stolenRole:stolen,expiresAt:player.stolenUntil};
+  }
+  if(power==="audit"){
+    if(role!=="Inspecteur")throw new Error("Ce rôle ne possède pas ce pouvoir.");
+    if(distance>220)throw new Error("La cible est trop loin.");
+    const tasks=game.tasks[target.id]||[];
+    const completed=tasks.filter(t=>t.completed).length;
+    const recentTask=game.events.some(item=>item.type==="task"&&item.playerId===target.id&&item.at>=nowAt-60000);
+    player.powerReadyAt=nowAt+45000;event(game,"audit",{playerId,targetId:target.id});
+    return {type:"audit",target:target.nickname,tasksCompleted:completed,tasksTotal:tasks.length,recentTask,cooldownEndsAt:player.powerReadyAt};
+  }
+  if(power==="scoop"){
+    if(role!=="Journaliste")throw new Error("Ce rôle ne possède pas ce pouvoir.");
+    if(distance>300)throw new Error("La cible est trop loin.");
+    const zone=(target.y<350?"nord":"sud")+"-"+(target.x<500?"ouest":"est");
+    const article={id:randomUUID(),at:nowAt,text:"Scoop : un témoin a aperçu "+target.nickname+" dans la zone "+zone+" de la carte."};
+    game.articles??=[];game.articles.push(article);if(game.articles.length>10)game.articles.shift();
+    player.powerReadyAt=nowAt+60000;event(game,"scoop",{playerId,targetId:target.id,zone});
+    return {type:"scoop",target:target.nickname,zone,article:article.text,cooldownEndsAt:player.powerReadyAt};
+  }
+  if(power==="forge"){
+    if(role!=="Faussaire")throw new Error("Ce rôle ne possède pas ce pouvoir.");
+    if(distance>220)throw new Error("La cible est trop loin.");
+    target.framedUntil=nowAt+30000;player.powerReadyAt=nowAt+60000;event(game,"forge",{playerId,targetId:target.id,until:target.framedUntil});
+    return {type:"forge",target:target.nickname,endsAt:target.framedUntil,cooldownEndsAt:player.powerReadyAt};
   }
   throw new Error("Pouvoir inconnu.");
 }
@@ -225,7 +331,7 @@ export function repairSabotage(game,playerId){
 export function reportBody(game,playerId,bodyId){
   if(game.status!=="playing"||!alive(game,playerId))throw new Error("Signalement impossible.");
   const body=game.bodies.find(b=>b.id===bodyId&&!b.reported);if(!body)throw new Error("Signalement introuvable.");
-  body.reported=true;game.meeting={id:randomUUID(),startedAt:now(),endsAt:now()+45000,votes:{},skip:[]};event(game,"meeting",{bodyId});return game.meeting;
+  body.reported=true;body.reportedBy=playerId;game.meeting={id:randomUUID(),startedAt:now(),endsAt:now()+45000,votes:{},skip:[]};event(game,"meeting",{bodyId});return game.meeting;
 }
 export function vote(game,playerId,targetId){
   const player=alive(game,playerId);if(!player||!game.meeting||now()>game.meeting.endsAt)throw new Error("Vote indisponible.");
@@ -253,23 +359,468 @@ export function resolveMeeting(game){
   else if(evilAlive>=alivePlayers.length-evilAlive){game.status="finished";game.winner="evil";}}
   return totals;
 }
+// ---- IA des bots ----
+// Les bots jouent avec les mêmes fonctions autoritaires que les humains
+// (eliminatePlayer, useRolePower, reportBody, vote, repairSabotage, completeTask)
+// et se déplacent en contournant les obstacles. La difficulté module la vitesse,
+// la perception et les probabilités de réaction.
+const BOT_PROFILES = Object.freeze({
+  facile:{skill:0.35,speed:55,perception:140,reaction:0.45},
+  normal:{skill:0.55,speed:75,perception:170,reaction:0.65},
+  difficile:{skill:0.72,speed:95,perception:200,reaction:0.8},
+  impossible:{skill:0.86,speed:110,perception:225,reaction:0.9},
+  demon:{skill:0.95,speed:115,perception:250,reaction:0.97}
+});
+const SABOTAGE_POINTS = Object.freeze({cantine:{x:837,y:185},electricite:{x:500,y:120}});
+const dist = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
+function botProfile(bot){return BOT_PROFILES[bot.difficulty]??BOT_PROFILES.normal;}
+function otherAlive(game,bot){return game.players.filter(p=>p.alive&&p.id!==bot.id);}
+function nearestOf(bot,players){return [...players].sort((a,b)=>dist(bot,a)-dist(bot,b))[0]||null;}
+
+// Chemin sur une grille de 50px (A*) quand la ligne droite est bloquée par un obstacle.
+function findBotPath(start,goal){
+  if(!segmentBlocked(start.x,start.y,goal.x,goal.y))return [{x:goal.x,y:goal.y}];
+  const cols=20,rows=14,node=(i,j)=>({i,j,x:25+i*50,y:25+j*50});
+  const free=n=>!pointInObstacle(n.x,n.y,PLAYER_RADIUS+2);
+  const nearestFree=point=>{
+    let best=null,bestDist=Infinity;
+    for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){const n=node(i,j);if(free(n)&&dist(point,n)<bestDist){best=n;bestDist=dist(point,n);}}
+    return best;
+  };
+  const startNode=nearestFree(start),goalNode=nearestFree(goal);
+  if(!startNode||!goalNode)return [{x:goal.x,y:goal.y}];
+  const key=n=>n.i+","+n.j;
+  const open=[startNode],cameFrom=new Map(),nodes=new Map([[key(startNode),startNode]]);
+  const gScore=new Map([[key(startNode),0]]),closed=new Set();
+  let reached=null;
+  while(open.length){
+    open.sort((a,b)=>((gScore.get(key(a))??Infinity)+dist(a,goalNode))-((gScore.get(key(b))??Infinity)+dist(b,goalNode)));
+    const current=open.shift();
+    if(closed.has(key(current)))continue;
+    closed.add(key(current));
+    if(current.i===goalNode.i&&current.j===goalNode.j){reached=current;break;}
+    for(const [di,dj] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){
+      const next=node(current.i+di,current.j+dj);
+      if(next.i<0||next.i>=cols||next.j<0||next.j>=rows||!free(next))continue;
+      // Pas de diagonale qui coupe le coin d'un obstacle.
+      if(di&&dj&&(!free(node(current.i+di,current.j))||!free(node(current.i,current.j+dj))))continue;
+      const tentative=(gScore.get(key(current))??Infinity)+Math.hypot(di,dj)*50;
+      if(tentative<(gScore.get(key(next))??Infinity)){
+        gScore.set(key(next),tentative);cameFrom.set(key(next),key(current));nodes.set(key(next),next);
+        if(!closed.has(key(next)))open.push(next);
+      }
+    }
+  }
+  if(!reached)return [{x:goal.x,y:goal.y}];
+  const path=[];let cursor=reached;
+  while(cursor){path.unshift({x:cursor.x,y:cursor.y});cursor=nodes.get(cameFrom.get(key(cursor)));}
+  // Dernier tronçon vers le but exact s'il est dégagé et hors obstacle.
+  const last=path[path.length-1];
+  if(!pointInObstacle(goal.x,goal.y)&&!segmentBlocked(last.x,last.y,goal.x,goal.y))path.push({x:goal.x,y:goal.y});
+  return path;
+}
+// Déplacement interne respectant les collisions, avec glissement le long des obstacles
+// (essaie le vecteur complet, puis x seul, puis y seul) si un tronçon est bloqué.
+function moveBotTowards(game,bot,goal,profile,actions,stopDistance=0){
+  if(dist(bot,goal)<=stopDistance)return 0;
+  const waypoints=findBotPath(bot,goal);
+  let budget=profile.speed,moved=0;
+  for(let step=0;step<24&&budget>1;step++){
+    while(waypoints.length>1&&dist(bot,waypoints[0])<4)waypoints.shift();
+    if(!waypoints.length)break;
+    // Vise le point de chemin le plus lointain visible en ligne droite.
+    let targetIndex=0;
+    for(let i=waypoints.length-1;i>=0;i--){if(!segmentBlocked(bot.x,bot.y,waypoints[i].x,waypoints[i].y)){targetIndex=i;break;}}
+    const target=waypoints[targetIndex];
+    const toTarget=dist(bot,target);
+    if(toTarget<1){waypoints.splice(0,targetIndex+1);continue;}
+    let advance=Math.min(budget,toTarget);
+    if(targetIndex===waypoints.length-1)advance=Math.min(advance,Math.max(0,dist(bot,goal)-stopDistance));
+    if(advance<=0.5)break;
+    const candidate={x:bot.x+(target.x-bot.x)/toTarget*advance,y:bot.y+(target.y-bot.y)/toTarget*advance};
+    const attempts=[candidate,{x:candidate.x,y:bot.y},{x:bot.x,y:candidate.y}];
+    const chosen=attempts.find(p=>dist(bot,p)>0.5&&!segmentBlocked(bot.x,bot.y,p.x,p.y));
+    if(!chosen)break;
+    const stepDistance=dist(bot,chosen);
+    bot.x=Math.round(chosen.x*10)/10;bot.y=Math.round(chosen.y*10)/10;
+    moved+=stepDistance;budget-=stepDistance;
+    if(targetIndex===waypoints.length-1&&dist(bot,goal)<=stopDistance+1)break;
+  }
+  if(moved>0){
+    bot.lastActionAt=now();bot.lastMoveAt=now();
+    event(game,"move",{playerId:bot.id,x:bot.x,y:bot.y});
+    actions.push({type:"move",botId:bot.id,x:bot.x,y:bot.y});
+  }
+  return moved;
+}
+function botWander(game,bot,profile,actions){
+  if(!bot.botWander||dist(bot,bot.botWander)<35){
+    bot.botWander=null;
+    for(let attempt=0;attempt<30&&!bot.botWander;attempt++){
+      const point={x:Math.round(60+Math.random()*880),y:Math.round(60+Math.random()*580)};
+      if(!pointInObstacle(point.x,point.y))bot.botWander=point;
+    }
+    if(!bot.botWander){const task=pick(TASKS);bot.botWander={x:task.x,y:task.y};}
+  }
+  moveBotTowards(game,bot,bot.botWander,profile,actions);
+}
+// Mémoire de suspicion simple, calculée depuis des indices publics : proximité
+// d'un corps (actuelle ou dans les déplacements juste avant l'élimination),
+// fausse preuve du Faussaire, tâche récente qui innocente un peu. S'y ajoute
+// ce que le bot a appris lui-même (ex. inspection du Détective).
+function suspicionScores(game,bot){
+  const scores={};
+  for(const p of otherAlive(game,bot))scores[p.id]=0;
+  const at=now();
+  for(const body of game.bodies){
+    if(!Number.isFinite(body.x)||!Number.isFinite(body.y))continue;
+    for(const p of otherAlive(game,bot)){
+      if(p.id===body.playerId||p.id===body.reportedBy)continue;
+      const d=dist(p,body);
+      if(d<160)scores[p.id]+=(160-d)/160;
+    }
+    const bodyAt=body.createdAt||game.meeting?.startedAt;
+    if(bodyAt){
+      const seen=new Set();
+      for(const item of game.events){
+        if(item.type!=="move"||item.playerId===body.playerId||item.playerId===body.reportedBy)continue;
+        if(!(item.playerId in scores)||seen.has(item.playerId))continue;
+        if(item.at>=bodyAt-15000&&item.at<=bodyAt&&Math.hypot(item.x-body.x,item.y-body.y)<190){
+          scores[item.playerId]+=0.8;seen.add(item.playerId);
+        }
+      }
+    }
+  }
+  for(const p of otherAlive(game,bot)){
+    if((p.framedUntil||0)>at)scores[p.id]+=3;
+    if(game.events.some(item=>item.type==="task"&&item.playerId===p.id&&item.at>=at-60000))scores[p.id]-=0.5;
+  }
+  for(const [playerId,score] of Object.entries(bot.suspicion||{})){
+    if(playerId in scores)scores[playerId]+=score;
+  }
+  return scores;
+}
+function botVoteChoice(game,bot,profile){
+  const role=game.roles[bot.id];
+  const others=otherAlive(game,bot);
+  if(!others.length)return "skip";
+  if(role?.role==="Dodo"&&Math.random()<0.3+profile.skill*0.35)return bot.id;
+  const scores=suspicionScores(game,bot);
+  // Perception imparfaite : chaque bot interprète les indices avec un bruit selon sa difficulté.
+  for(const id of Object.keys(scores))scores[id]+=Math.random()*(1.2-profile.skill);
+  const bySuspicion=[...others].sort((a,b)=>(scores[b.id]||0)-(scores[a.id]||0));
+  // Les méchants (et les neutres tueurs) détournent le vote vers un innocent suspect.
+  if(role?.team==="evil"||["Pélican","Death Note"].includes(role?.role)){
+    const innocents=bySuspicion.filter(p=>game.roles[p.id]?.team!=="evil");
+    if(!innocents.length)return "skip";
+    if((scores[innocents[0].id]||0)<=0){
+      if(Math.random()<0.15)return "skip";
+      return pick(innocents).id;
+    }
+    return innocents[0].id;
+  }
+  const top=bySuspicion[0];
+  if(top&&(scores[top.id]||0)>=1.5){
+    if(Math.random()<0.25+profile.skill*0.55)return top.id;
+    return Math.random()<0.5?"skip":pick(others).id;
+  }
+  return Math.random()<0.55+profile.skill*0.35?"skip":pick(others).id;
+}
+function botVotes(game,actions){
+  const remaining=game.meeting.endsAt-now();
+  for(const bot of game.players.filter(p=>p.isBot&&p.alive)){
+    if(!game.meeting||game.status!=="playing")break;
+    if(game.meeting.votes[bot.id])continue;
+    const profile=botProfile(bot);
+    // Les bots votent d'autant plus vite que la réunion touche à sa fin.
+    const chance=remaining<12000?1:profile.reaction*0.8;
+    if(Math.random()>chance)continue;
+    const target=botVoteChoice(game,bot,profile);
+    try{
+      vote(game,bot.id,target);
+      actions.push({type:"vote",botId:bot.id,target});
+    }catch{/* vote déjà enregistré ou réunion terminée entre-temps */}
+  }
+}
+function botReportIfSeen(game,bot,profile,actions){
+  const body=game.bodies.find(b=>!b.reported&&Number.isFinite(b.x)&&Number.isFinite(b.y)&&dist(bot,b)<=profile.perception);
+  if(!body)return false;
+  // Un méchant ne signale que rarement, pour brouiller les pistes.
+  if(game.roles[bot.id]?.team==="evil"&&Math.random()>=0.12*profile.skill)return false;
+  try{
+    reportBody(game,bot.id,body.id);
+    actions.push({type:"report",botId:bot.id,bodyId:body.id});
+    return true;
+  }catch{return false;}
+}
+function botTryPower(game,bot,profile,actions,force=false){
+  const roleInfo=game.roles[bot.id],baseRole=roleInfo?.role,at=now();
+  const stolen=baseRole==="Voleur"&&bot.stolenUntil>at;
+  const role=stolen?bot.stolenRole:baseRole;
+  if(!["Mentaliste","Voleur"].includes(baseRole)&&(bot.powerReadyAt||0)>at)return false;
+  const others=otherAlive(game,bot);
+  const nearest=nearestOf(bot,others);
+  const witnesses=others.filter(p=>dist(bot,p)<210).length;
+  let power=null,target=null,range=Infinity,probability=0.4;
+  if(baseRole==="Voleur"&&!stolen){power="steal";target=nearest;range=180;probability=0.7;}
+  else if(["Médecin","Protecteur"].includes(role)){power="protect";target=nearest||bot;range=220;probability=0.5;}
+  else if(role==="Détective"){power="inspect";target=nearest;range=220;probability=0.55;}
+  else if(role==="Infirmier"){power="diagnostic";target=nearest;range=220;probability=0.45;}
+  else if(role==="Scientifique"){power="trace";target=nearest;range=350;probability=0.4;}
+  else if(role==="Inspecteur"){power="audit";target=nearest;range=220;probability=0.5;}
+  else if(role==="Journaliste"){power="scoop";target=nearest;range=300;probability=0.45;}
+  else if(role==="Faussaire"){power="forge";target=nearestOf(bot,others.filter(p=>game.roles[p.id]?.team!=="evil"));range=220;probability=0.5;}
+  else if(role==="Métamorphe"){power="disguise";probability=witnesses>=2?0.6:0.22;}
+  else if(role==="Ninja"){power="vanish";probability=witnesses>=2?0.6:0.22;}
+  else if(role==="Hologramme"){power="hologram";probability=witnesses>=2?0.55:0.28;}
+  else if(role==="Sniper"){
+    if(at-(bot.botArrowAt||0)<45000)return false;
+    power="arrow";probability=0.35;
+  }
+  else return false; // Ingénieur (vent géré à part), Mentaliste (devinette trop risquée), rôles sans pouvoir
+  if(target&&dist(bot,target)>range)return false;
+  if(!target&&["steal","protect","inspect","diagnostic","trace","audit","scoop","forge"].includes(power))return false;
+  if(!force&&Math.random()>Math.min(1,probability*(0.6+profile.skill*0.7)))return false;
+  try{
+    const result=useRolePower(game,bot.id,power,target?.id);
+    if(power==="arrow")bot.botArrowAt=at;
+    if(power==="inspect"&&target){
+      bot.suspicion??={};
+      bot.suspicion[target.id]=result.team==="evil"?6:-2;
+    }
+    actions.push({type:"power",botId:bot.id,power,targetId:target?.id||null});
+    return true;
+  }catch{return false;}
+}
+function botKillRange(bot,roleInfo){
+  const rangeRole=roleInfo?.role==="Voleur"&&bot.stolenUntil>now()?bot.stolenRole:roleInfo?.role;
+  return ["Sniper","Death Note","Pélican"].includes(rangeRole)?300:125;
+}
+function botKillCandidates(game,bot){
+  const role=game.roles[bot.id],others=otherAlive(game,bot);
+  if(role?.team==="evil")return others.filter(p=>game.roles[p.id]?.team!=="evil");
+  if(role?.team==="neutral"&&["Pélican","Death Note"].includes(role?.role))return others;
+  if(role?.role==="Voleur"&&bot.stolenUntil>now()&&["Tueur classique","Métamorphe","Ninja","Sniper","Hologramme","Faussaire","Shérif","Pélican","Death Note"].includes(bot.stolenRole))return others;
+  if(role?.role==="Shérif"){
+    const scores=suspicionScores(game,bot);
+    return others.filter(p=>(scores[p.id]||0)>=4);
+  }
+  return [];
+}
+function botTryEliminate(game,bot,profile,actions){
+  if(game.meeting||(bot.killReadyAt||0)>now())return false;
+  const range=botKillRange(bot,game.roles[bot.id]);
+  const inRange=botKillCandidates(game,bot).filter(p=>dist(bot,p)<=range).sort((a,b)=>dist(bot,a)-dist(bot,b));
+  if(!inRange.length)return false;
+  const target=inRange[0];
+  const witnesses=otherAlive(game,bot).filter(p=>p.id!==target.id&&dist(p,target)<210).length;
+  // Un méchant expérimenté attend s'il y a trop de témoins, et se couvre avec son pouvoir.
+  // Mais sa patience a des limites : après quelques tours, il passe quand même à l'acte.
+  if(game.roles[bot.id]?.team==="evil"&&witnesses>=3&&profile.skill>=0.72){
+    bot.botPatience=(bot.botPatience||0)+1;
+    if(bot.botPatience<=3){
+      botTryPower(game,bot,profile,actions,true);
+      return false;
+    }
+  }else bot.botPatience=0;
+  if(Math.random()>0.55+profile.skill*0.45)return false;
+  try{
+    const result=eliminatePlayer(game,bot.id,target.id);
+    actions.push({type:"elimination",botId:bot.id,targetId:target.id,bodyId:result.bodyId||null});
+    if(["Métamorphe","Ninja","Hologramme"].includes(game.roles[bot.id]?.role)&&Math.random()<profile.skill*0.6){
+      botTryPower(game,bot,profile,actions,true);
+    }
+    return true;
+  }catch{return false;}
+}
+function botNearestTask(game,bot){
+  const tasks=(game.tasks[bot.id]||[]).filter(t=>!t.completed);
+  return tasks.sort((a,b)=>{
+    const da=Number.isFinite(a.x)?dist(bot,a):0,db=Number.isFinite(b.x)?dist(bot,b):0;
+    return da-db;
+  })[0]||null;
+}
+function botTryCompleteTask(game,bot,profile,actions){
+  const task=botNearestTask(game,bot);
+  if(!task)return false;
+  // Le bot s'approche vraiment du point de tâche avant de la terminer.
+  if(Number.isFinite(task.x)&&dist(bot,task)>90)return false;
+  if(Math.random()>profile.reaction)return false;
+  try{
+    completeTask(game,bot.id,task.id);
+    actions.push({type:"task",botId:bot.id,taskId:task.id});
+    return true;
+  }catch{return false;}
+}
+function botTryRepair(game,bot,profile,actions){
+  if(!game.sabotage||game.roles[bot.id]?.team==="evil")return false;
+  const point=SABOTAGE_POINTS[game.sabotage.type];
+  if(point&&dist(bot,point)>TASK_RANGE)return false;
+  if(Math.random()>0.55+profile.skill*0.45)return false;
+  try{
+    repairSabotage(game,bot.id);
+    actions.push({type:"repair",botId:bot.id});
+    return true;
+  }catch{return false;}
+}
+function botFakeTaskPoint(game,bot,far=false){
+  if(far)return [...TASKS].sort((a,b)=>dist(bot,b)-dist(bot,a))[0];
+  const seed=[...bot.id].reduce((sum,ch)=>sum+ch.charCodeAt(0),0);
+  return TASKS[(game.turn+seed)%TASKS.length];
+}
+function botAct(game,bot,actions){
+  const profile=botProfile(bot),role=game.roles[bot.id];
+  if(botReportIfSeen(game,bot,profile,actions))return;
+  // Réparer un sabotage passe avant les tâches pour les non-méchants.
+  if(game.sabotage&&role?.team!=="evil"){
+    const point=SABOTAGE_POINTS[game.sabotage.type];
+    if(botTryRepair(game,bot,profile,actions))return;
+    if(point)moveBotTowards(game,bot,point,profile,actions,60);
+    if(botReportIfSeen(game,bot,profile,actions))return;
+    botTryRepair(game,bot,profile,actions);
+    return;
+  }
+  if(role?.team==="evil"){
+    if(botTryEliminate(game,bot,profile,actions)){
+      // Fuir la scène vers un point de tâche lointain pour faire semblant.
+      const fake=botFakeTaskPoint(game,bot,true);
+      moveBotTowards(game,bot,fake,profile,actions,40);
+      return;
+    }
+    botTryPower(game,bot,profile,actions);
+    if(!game.sabotage&&game.turn>=2&&Math.random()<profile.skill*0.10){
+      try{
+        const type=pick(["cantine","electricite"]);
+        startSabotage(game,bot.id,type);
+        actions.push({type:"sabotage",botId:bot.id,sabotageType:type});
+      }catch{/* sabotage déjà en cours */}
+    }
+    const candidates=botKillCandidates(game,bot);
+    const nearBody=game.bodies.some(b=>!b.reported&&Number.isFinite(b.x)&&dist(bot,b)<=profile.perception);
+    if(nearBody||(bot.killReadyAt||0)>now()||!candidates.length){
+      // Faire semblant de faire une tâche (loin du corps si on vient d'en croiser un).
+      const fake=botFakeTaskPoint(game,bot,nearBody);
+      moveBotTowards(game,bot,fake,profile,actions,40);
+    }else{
+      let target;
+      if(profile.skill>=0.72){
+        // Préférer une cible isolée.
+        const isolation=p=>otherAlive(game,bot).filter(o=>o.id!==p.id&&dist(o,p)<210).length;
+        target=[...candidates].sort((a,b)=>(dist(bot,a)+(isolation(a)?90:0))-(dist(bot,b)+(isolation(b)?90:0)))[0];
+      }else{
+        const sorted=[...candidates].sort((a,b)=>dist(bot,a)-dist(bot,b));
+        target=profile.skill<0.6&&sorted.length>1&&Math.random()<0.4?pick(sorted.slice(0,3)):sorted[0];
+      }
+      moveBotTowards(game,bot,target,profile,actions,botKillRange(bot,role)*0.72);
+    }
+    if(game.status!=="playing"||game.meeting)return;
+    if(botReportIfSeen(game,bot,profile,actions))return;
+    botTryEliminate(game,bot,profile,actions);
+    return;
+  }
+  if(role?.team==="good"){
+    if(role?.role==="Shérif"){
+      const suspects=botKillCandidates(game,bot);
+      if(suspects.length){
+        if(botTryEliminate(game,bot,profile,actions))return;
+        const target=nearestOf(bot,suspects);
+        moveBotTowards(game,bot,target,profile,actions,90);
+        if(botReportIfSeen(game,bot,profile,actions))return;
+        botTryEliminate(game,bot,profile,actions);
+        return;
+      }
+    }
+    if(botTryCompleteTask(game,bot,profile,actions))return;
+    const powerTried=botTryPower(game,bot,profile,actions);
+    const task=botNearestTask(game,bot);
+    if(task&&Number.isFinite(task.x)){
+      // L'Ingénieur prend le passage technique s'il le rapproche vraiment de sa tâche.
+      if(role?.role==="Ingénieur"&&dist(bot,task)>480&&(bot.powerReadyAt||0)<=now()&&Math.random()<profile.skill){
+        const destination=[...VENT_DESTINATIONS].sort((a,b)=>dist(bot,b)-dist(bot,a))[0];
+        if(dist(destination,task)<dist(bot,task)-120){
+          try{
+            useRolePower(game,bot.id,"vent");
+            actions.push({type:"power",botId:bot.id,power:"vent",targetId:null});
+          }catch{/* recharge en cours */}
+        }
+      }
+      moveBotTowards(game,bot,task,profile,actions,40);
+      if(game.status!=="playing"||game.meeting)return;
+      if(botReportIfSeen(game,bot,profile,actions))return;
+      if(botTryCompleteTask(game,bot,profile,actions))return;
+      if(!powerTried)botTryPower(game,bot,profile,actions);
+    }else if(task){
+      botTryCompleteTask(game,bot,profile,actions);
+    }else{
+      botWander(game,bot,profile,actions);
+      botReportIfSeen(game,bot,profile,actions);
+    }
+    return;
+  }
+  // Neutres : chacun suit son objectif.
+  if(role?.role==="Voleur"){
+    if(botKillCandidates(game,bot).length){
+      if(botTryEliminate(game,bot,profile,actions))return;
+      const target=nearestOf(bot,botKillCandidates(game,bot));
+      if(target)moveBotTowards(game,bot,target,profile,actions,botKillRange(bot,role)*0.72);
+      botTryEliminate(game,bot,profile,actions);
+      return;
+    }
+    if(botTryPower(game,bot,profile,actions))return;
+    const target=nearestOf(bot,otherAlive(game,bot));
+    if(target)moveBotTowards(game,bot,target,profile,actions,100);
+    if(botReportIfSeen(game,bot,profile,actions))return;
+    botTryPower(game,bot,profile,actions);
+    return;
+  }
+  if(["Pélican","Death Note"].includes(role?.role)){
+    if(botTryEliminate(game,bot,profile,actions))return;
+    const target=nearestOf(bot,botKillCandidates(game,bot));
+    if(target)moveBotTowards(game,bot,target,profile,actions,botKillRange(bot,role)*0.72);
+    if(botReportIfSeen(game,bot,profile,actions))return;
+    botTryEliminate(game,bot,profile,actions);
+    return;
+  }
+  if(role?.role==="Dodo"){
+    // Le Dodo traîne près des autres pour avoir l'air suspect.
+    const target=nearestOf(bot,otherAlive(game,bot));
+    if(target&&Math.random()<0.75)moveBotTowards(game,bot,target,profile,actions,130);
+    else botWander(game,bot,profile,actions);
+    botReportIfSeen(game,bot,profile,actions);
+    return;
+  }
+  botWander(game,bot,profile,actions);
+  botReportIfSeen(game,bot,profile,actions);
+}
 export function botTurn(game){
   if(game.status!=="playing")return [];
   const actions=[];
-  for(const bot of game.players.filter(p=>p.isBot&&p.alive)){
-    const role=game.roles[bot.id];const targets=game.players.filter(p=>p.alive&&p.id!==bot.id);
-    const skill={facile:0.35,normal:0.55,difficile:0.72,impossible:0.86,demon:0.95}[bot.difficulty]??0.55;
-    if(role?.team==="evil"&&targets.length>1&&Math.random()<skill*0.32){
-      const candidates=targets.filter(target=>game.roles[target.id]?.team!=="evil");
-      if(candidates.length){const target=pick(candidates);target.alive=false;const body={id:randomUUID(),reported:false};game.bodies.push(body);actions.push({type:"elimination",botId:bot.id,bodyId:body.id});}
-    }else if(role?.team==="good"&&Math.random()<skill){
-      const task=game.tasks[bot.id]?.find(t=>!t.completed);if(task){task.completed=true;game.taskProgress++;actions.push({type:"task",botId:bot.id,taskId:task.id});}
-    }
-    const dx=(Math.random()-.5)*60,dy=(Math.random()-.5)*60;bot.x=Math.max(0,Math.min(1000,bot.x+dx));bot.y=Math.max(0,Math.min(700,bot.y+dy));
+  // Expirations : sabotage non réparé = victoire des méchants, réunion terminée = résultat du vote.
+  if(game.sabotage&&now()>game.sabotage.endsAt){
+    game.status="finished";game.winner="evil";
+    event(game,"win",{winner:"evil",reason:"sabotage"});
+    actions.push({type:"sabotage-expired"});
   }
-  if(game.sabotage&&now()>game.sabotage.endsAt){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil",reason:"sabotage"});}
-  if(game.status==="playing"&&game.taskProgress>=game.totalTasks){game.status="finished";game.winner="good";}
-  const alivePlayers=game.players.filter(p=>p.alive),evilAlive=alivePlayers.filter(p=>game.roles[p.id]?.team==="evil").length;
-  if(game.status==="playing"&&(!evilAlive||evilAlive>=alivePlayers.length-evilAlive)){game.status="finished";game.winner=evilAlive?"evil":"good";}
+  if(game.status==="playing"&&game.meeting&&now()>game.meeting.endsAt){
+    resolveMeeting(game);
+    actions.push({type:"meeting-result"});
+  }
+  if(game.status==="playing"&&game.meeting){
+    botVotes(game,actions);
+  }else if(game.status==="playing"){
+    for(const bot of game.players.filter(p=>p.isBot&&p.alive)){
+      if(game.status!=="playing"||game.meeting)break;
+      try{botAct(game,bot,actions);}
+      catch(error){actions.push({type:"error",botId:bot.id,message:error.message});}
+    }
+    // Un corps signalé pendant le tour ouvre la réunion : les bots peuvent déjà voter.
+    if(game.status==="playing"&&game.meeting)botVotes(game,actions);
+  }
+  if(game.status==="playing"&&!game.meeting){
+    if(!checkTaskWin(game)){
+      const alivePlayers=game.players.filter(p=>p.alive),evilAlive=alivePlayers.filter(p=>game.roles[p.id]?.team==="evil").length;
+      if(!evilAlive||evilAlive>=alivePlayers.length-evilAlive){game.status="finished";game.winner=evilAlive?"evil":"good";event(game,"win",{winner:game.winner});}
+    }
+  }
   game.turn++;event(game,"bot-turn",{actions});return actions;
 }

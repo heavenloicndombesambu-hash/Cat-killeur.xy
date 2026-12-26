@@ -40,6 +40,23 @@ CREATE TABLE IF NOT EXISTS shop_items (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Personnalisation du compte : animal, accessoire, decoration de salon et reglages.
+-- ALTER ... IF NOT EXISTS : sans danger si le schema est reapplique a chaque demarrage.
+ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS equipped_pet_id TEXT;
+ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS equipped_accessory_id TEXT;
+ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS lobby_decoration_id TEXT;
+ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+-- Categories de boutique : skin (defaut, objets existants), pet, accessory, decoration.
+ALTER TABLE shop_items ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'skin';
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'shop_items_category_check') THEN
+    ALTER TABLE shop_items ADD CONSTRAINT shop_items_category_check
+      CHECK (category IN ('skin','pet','accessory','decoration'));
+  END IF;
+END $$;
+
 CREATE TABLE IF NOT EXISTS player_inventory (
   account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   item_id TEXT NOT NULL REFERENCES shop_items(id),
@@ -135,6 +152,58 @@ ON CONFLICT (id) DO UPDATE SET
   price_cataris=EXCLUDED.price_cataris, description=EXCLUDED.description,
   is_available=TRUE;
 
+-- Animaux, accessoires et decorations de salon achetables en Cataris.
+INSERT INTO shop_items(id,name,rarity,price_cataris,description,category,is_available) VALUES
+('pet-lapin-neige','Lapin des neiges','Rare',800,'Petit lapin blanc qui te suit partout dans le salon.','pet',TRUE),
+('pet-chat-robot','Chat robot','Épique',2500,'Chat mécanique aux yeux lumineux, il ronronne en binaire.','pet',TRUE),
+('pet-dragonnet-jade','Dragonnet de jade','Légendaire',6000,'Bébé dragon vert jade qui souffle de minuscules étincelles.','pet',TRUE),
+('accessoire-chapeau-melon','Chapeau melon','Rare',400,'Chapeau melon élégant pour chats détectives.','accessory',TRUE),
+('accessoire-lunettes-etoile','Lunettes étoile','Épique',1500,'Lunettes en forme d''étoiles, parfaites pour briller.','accessory',TRUE),
+('accessoire-couronne-papier','Couronne en papier','Rare',300,'Couronne pliée maison, roi du salon pour pas cher.','accessory',TRUE),
+('deco-guirlande-lumineuse','Guirlande lumineuse','Rare',500,'Guirlande de petites lumières pour ton salon.','decoration',TRUE),
+('deco-tapis-royal','Tapis royal','Épique',2000,'Grand tapis rouge et or au centre du salon.','decoration',TRUE),
+('deco-fontaine-cataris','Fontaine de Cataris','Légendaire',8000,'Fontaine scintillante aux couleurs des Cataris.','decoration',TRUE)
+ON CONFLICT (id) DO UPDATE SET
+  name=EXCLUDED.name, rarity=EXCLUDED.rarity,
+  price_cataris=EXCLUDED.price_cataris, description=EXCLUDED.description,
+  category=EXCLUDED.category, is_available=TRUE;
+
+-- Recompenses du passe de combat : prix 0 et is_available=FALSE (jamais vendues,
+-- uniquement obtenues via POST /api/pass/claim). Piste gratuite : les niveaux
+-- multiples de 3 donnent des Cataris, sauf 5 (lapin) et 27 (roi couronne).
+INSERT INTO shop_items(id,name,rarity,price_cataris,description,category,is_available)
+SELECT 'pass-free-' || n,
+  CASE WHEN n = 5 THEN 'Lapin de combat'
+       WHEN n = 27 THEN 'Roi couronné'
+       ELSE 'Badge de saison niveau ' || n END,
+  CASE WHEN n = 27 THEN 'Légendaire' WHEN n = 5 THEN 'Épique' ELSE 'Rare' END,
+  0,
+  'Récompense de la piste gratuite du passe de combat (niveau ' || n || '). Non vendue en boutique.',
+  CASE WHEN n = 5 THEN 'pet' ELSE 'accessory' END,
+  FALSE
+FROM generate_series(1,27) AS n
+WHERE n = 5 OR n = 27 OR n % 3 <> 0
+ON CONFLICT (id) DO UPDATE SET
+  name=EXCLUDED.name, rarity=EXCLUDED.rarity, price_cataris=0,
+  description=EXCLUDED.description, category=EXCLUDED.category, is_available=FALSE;
+
+-- Piste premium : un objet dedie par niveau (skin aux multiples de 3,
+-- accessoire sinon, couronne royale exclusive au niveau 27).
+INSERT INTO shop_items(id,name,rarity,price_cataris,description,category,is_available)
+SELECT 'pass-premium-' || n,
+  CASE WHEN n = 27 THEN 'Couronne royale exclusive'
+       WHEN n % 3 = 0 THEN 'Skin saisonnier niveau ' || n
+       ELSE 'Accessoire cosmétique niveau ' || n END,
+  CASE WHEN n = 27 OR n % 3 = 0 THEN 'Légendaire' ELSE 'Épique' END,
+  0,
+  'Récompense de la piste premium du passe de combat (niveau ' || n || '). Non vendue en boutique.',
+  CASE WHEN n % 3 = 0 AND n <> 27 THEN 'skin' ELSE 'accessory' END,
+  FALSE
+FROM generate_series(1,27) AS n
+ON CONFLICT (id) DO UPDATE SET
+  name=EXCLUDED.name, rarity=EXCLUDED.rarity, price_cataris=0,
+  description=EXCLUDED.description, category=EXCLUDED.category, is_available=FALSE;
+
 
 -- Salons, parties et événements : sauvegarde serveur PostgreSQL.
 CREATE TABLE IF NOT EXISTS game_rooms (
@@ -150,7 +219,7 @@ CREATE TABLE IF NOT EXISTS game_sessions (
   room_code CHAR(6) NOT NULL REFERENCES game_rooms(code) ON DELETE CASCADE,
   state JSONB NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('playing','finished')),
-  winner TEXT CHECK (winner IN ('good','evil') OR winner IS NULL),
+  winner TEXT CHECK (winner IN ('good','evil','neutral') OR winner IS NULL),
   started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   finished_at TIMESTAMPTZ
@@ -177,3 +246,34 @@ CREATE TABLE IF NOT EXISTS match_history (
 CREATE INDEX IF NOT EXISTS match_history_account_created_idx ON match_history(account_id,created_at DESC);
 
 CREATE UNIQUE INDEX IF NOT EXISTS match_history_game_account_unique ON match_history(game_id,account_id) WHERE account_id IS NOT NULL;
+
+-- Invitations entre amis vers un salon (expiration 30 minutes cote serveur).
+-- Pas de cle etrangere sur room_code : un salon cree pendant une panne de base
+-- doit pouvoir recevoir des invitations ensuite.
+CREATE TABLE IF NOT EXISTS room_invitations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  room_code CHAR(6) NOT NULL,
+  from_account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  to_account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at TIMESTAMPTZ NOT NULL DEFAULT now() + interval '30 minutes',
+  CHECK (from_account_id <> to_account_id),
+  UNIQUE (room_code, from_account_id, to_account_id)
+);
+CREATE INDEX IF NOT EXISTS room_invitations_to_account_idx
+  ON room_invitations(to_account_id, expires_at DESC);
+
+-- Bases creees avant l'arrivee des roles neutres : remplace la contrainte
+-- winner si elle n'autorise pas encore 'neutral' (idempotent).
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'game_sessions_winner_check'
+      AND pg_get_constraintdef(oid) NOT LIKE '%neutral%'
+  ) THEN
+    ALTER TABLE game_sessions DROP CONSTRAINT game_sessions_winner_check;
+    ALTER TABLE game_sessions ADD CONSTRAINT game_sessions_winner_check
+      CHECK (winner IN ('good','evil','neutral') OR winner IS NULL);
+  END IF;
+END $$;

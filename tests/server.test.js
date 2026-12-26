@@ -13,10 +13,12 @@ async function getFreePort(){
   return port;
 }
 
-test("le serveur démarre sans base et protège les routes de compte et de jeu",async t=>{
+// Démarre le serveur SANS base de données (DATABASE_URL vide), comme sur Render
+// avant le raccordement PostgreSQL : le multijoueur invité doit fonctionner.
+async function startServer(t,extraEnv={}){
   const port=await getFreePort();
   const child=spawn(process.execPath,["server/index.js"],{
-    env:{...process.env,PORT:String(port),DATABASE_URL:""},
+    env:{...process.env,PORT:String(port),DATABASE_URL:"",...extraEnv},
     stdio:["ignore","pipe","pipe"]
   });
   let output="";
@@ -32,32 +34,194 @@ test("le serveur démarre sans base et protège les routes de compte et de jeu",
     catch{await new Promise(resolve=>setTimeout(resolve,100));}
   }
   assert.ok(health,"Le serveur n'a pas répondu : "+output);
+  return {port,health,base:"http://127.0.0.1:"+port};
+}
+
+// Le client envoie toujours cet en-tête sur les requêtes mutantes (protection CSRF).
+const CLIENT_HEADERS={"Content-Type":"application/json","X-CK-Client":"1"};
+async function postJson(base,path,body,headers=CLIENT_HEADERS){
+  const response=await fetch(base+path,{method:"POST",headers,body:JSON.stringify(body??{})});
+  return {status:response.status,headers:response.headers,data:await response.json()};
+}
+
+test("sans base : santé, client statique et erreurs propres des routes compte",async t=>{
+  const {base,health}=await startServer(t);
   assert.equal(health.status,200);
+  assert.equal(health.headers.get("x-content-type-options"),"nosniff");
+  assert.equal(health.headers.get("x-frame-options"),"DENY");
+  assert.ok(health.headers.get("referrer-policy"));
   assert.deepEqual(await health.json(),{
-    status:"ok",project:"CAT KILLEUR",stage:"jeu-en-developpement",database:false,gameplayReady:false
+    status:"ok",project:"CAT KILLEUR",stage:"jeu-en-developpement",
+    database:false,gameplayReady:true,guestMode:true
   });
 
-  const home=await fetch("http://127.0.0.1:"+port+"/");
+  const home=await fetch(base+"/");
   assert.equal(home.status,200);
   assert.match(await home.text(),/CAT KILLEUR/);
 
-  const client=await fetch("http://127.0.0.1:"+port+"/app.js");
+  const client=await fetch(base+"/app.js");
   assert.equal(client.status,200);
   assert.match(await client.text(),/function drawGameMap/);
 
-  const register=await fetch("http://127.0.0.1:"+port+"/api/account/register",{
-    method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({username:"Testeur",password:"motdepasse123"})
-  });
-  assert.equal(register.status,503);
-  const registerError=(await register.json()).error;
-  assert.match(registerError,/PostgreSQL|DATABASE_URL|base de données/i);
+  // CSRF : une mutation sans en-tête X-CK-Client est refusée AVANT le 503 base.
+  const registerNoHeader=await postJson(base,"/api/account/register",
+    {username:"Testeur",password:"motdepasse123"},{"Content-Type":"application/json"});
+  assert.equal(registerNoHeader.status,403);
+  assert.match(registerNoHeader.data.error,/CSRF|X-CK-Client/);
 
-  const createRoom=await fetch("http://127.0.0.1:"+port+"/api/rooms",{
-    method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({nickname:"Testeur",maxPlayers:4,map:"École abandonnée"})
-  });
-  assert.equal(createRoom.status,401);
-  const roomError=(await createRoom.json()).error;
-  assert.match(roomError,/Connecte-toi|PostgreSQL|base de données/i);
+  // Avec l'en-tête, les comptes restent indisponibles sans base : 503 propre.
+  const register=await postJson(base,"/api/account/register",
+    {username:"Testeur",password:"motdepasse123"});
+  assert.equal(register.status,503);
+  assert.match(register.data.error,/PostgreSQL|DATABASE_URL|base de données/i);
+
+  // Classement public, passe réclamable, invitations : 503 propre sans base.
+  const leaderboard=await fetch(base+"/api/leaderboard");
+  assert.equal(leaderboard.status,503);
+  assert.match((await leaderboard.json()).error,/PostgreSQL|DATABASE_URL|base de données/i);
+
+  const claim=await postJson(base,"/api/pass/claim",{level:1,track:"free"});
+  assert.equal(claim.status,503);
+
+  const invitations=await fetch(base+"/api/invitations");
+  assert.equal(invitations.status,503);
+});
+
+test("multijoueur invité complet sans base : salon, join par code, partie, spectateur",async t=>{
+  const {base}=await startServer(t);
+
+  // CSRF aussi sur la création de salon.
+  const createNoHeader=await postJson(base,"/api/rooms",
+    {nickname:"HôteChat",maxPlayers:6,botCount:2,map:"École abandonnée"},
+    {"Content-Type":"application/json"});
+  assert.equal(createNoHeader.status,403);
+
+  // Invité sans pseudo (ou pseudo trop court) : refus clair, plus de 401.
+  const createNoNickname=await postJson(base,"/api/rooms",
+    {maxPlayers:6,botCount:2,map:"École abandonnée"});
+  assert.equal(createNoNickname.status,400);
+  assert.match(createNoNickname.data.error,/pseudo invité/i);
+
+  const createShortNickname=await postJson(base,"/api/rooms",
+    {nickname:"Al",maxPlayers:6,botCount:2,map:"École abandonnée"});
+  assert.equal(createShortNickname.status,400);
+
+  // Hôte invité + 2 bots.
+  const created=await postJson(base,"/api/rooms",
+    {nickname:"HôteChat",maxPlayers:6,botCount:2,map:"École abandonnée"});
+  assert.equal(created.status,201);
+  assert.equal(created.data.isGuest,true);
+  assert.equal(created.data.room.spectatorCount,0);
+  const code=created.data.room.code;
+  const host={playerId:created.data.playerId,playerToken:created.data.playerToken};
+  const hostInRoom=created.data.room.players.find(player=>player.id===host.playerId);
+  assert.equal(hostInRoom.isGuest,true);
+  assert.equal(hostInRoom.isHost,true);
+  assert.equal(created.data.room.players.filter(player=>player.isBot).length,2);
+  assert.ok(created.data.room.players.filter(player=>player.isBot).every(player=>player.isGuest===false));
+
+  // Deuxième client invité : pseudo déjà pris refusé, puis join par code.
+  const duplicate=await postJson(base,"/api/rooms/"+code+"/join",{nickname:"hôtechat"});
+  assert.equal(duplicate.status,409);
+
+  const joined=await postJson(base,"/api/rooms/"+code+"/join",{nickname:"CopainChat"});
+  assert.equal(joined.status,200);
+  assert.equal(joined.data.isGuest,true);
+  assert.equal(joined.data.room.playerCount,4);
+  const guest={playerId:joined.data.playerId,playerToken:joined.data.playerToken};
+  assert.notEqual(guest.playerId,host.playerId);
+
+  // Spectateur dès le salon en attente.
+  const spectated=await postJson(base,"/api/rooms/"+code+"/spectate",{nickname:"Regardeur"});
+  assert.equal(spectated.status,201);
+  assert.equal(spectated.data.game,null);
+  assert.equal(spectated.data.room.spectatorCount,1);
+  const spectator={spectatorId:spectated.data.spectatorId,spectatorToken:spectated.data.spectatorToken};
+
+  // Invitation entre amis sans base : erreur claire, le code reste le moyen invité.
+  const invite=await postJson(base,"/api/rooms/"+code+"/invite",{...host,username:"CopainChat"});
+  assert.equal(invite.status,503);
+  assert.match(invite.data.error,new RegExp(code));
+
+  // Prêts des deux humains, puis lancement par l'hôte (sans base !).
+  for(const player of [host,guest]){
+    const ready=await postJson(base,"/api/rooms/"+code+"/ready",{...player,ready:true});
+    assert.equal(ready.status,200);
+    assert.equal(ready.data.ready,true);
+  }
+  const started=await postJson(base,"/api/rooms/"+code+"/start",host);
+  assert.equal(started.status,201);
+  assert.ok(started.data.game.yourRole,"l'hôte doit recevoir son rôle secret");
+
+  // Chaque joueur voit SON rôle, jamais ceux des autres.
+  const gameUrl=player=>base+"/api/rooms/"+code+"/game?playerId="+player.playerId+"&playerToken="+player.playerToken;
+  const hostGame=await (await fetch(gameUrl(host))).json();
+  const guestGame=await (await fetch(gameUrl(guest))).json();
+  assert.ok(hostGame.game.yourRole);
+  assert.ok(guestGame.game.yourRole);
+  for(const view of [hostGame.game,guestGame.game]){
+    assert.equal(view.players.length,4);
+    assert.ok(view.players.every(player=>!("role" in player)),"aucun rôle exposé dans la liste des joueurs");
+    assert.ok(!JSON.stringify(view).includes('"roles"'),"la table des rôles ne doit jamais fuiter");
+  }
+
+  // Spectateur en partie : lecture seule, aucun rôle, aucune tâche.
+  const spectatorGameResponse=await fetch(base+"/api/rooms/"+code+"/game?spectatorId="+spectator.spectatorId+"&spectatorToken="+spectator.spectatorToken);
+  assert.equal(spectatorGameResponse.status,200);
+  const spectatorGame=await spectatorGameResponse.json();
+  assert.equal(spectatorGame.spectator,true);
+  assert.equal(spectatorGame.game.yourRole,null);
+  assert.deepEqual(spectatorGame.game.yourTasks,[]);
+
+  const spectatorMove=await postJson(base,"/api/rooms/"+code+"/game/move",
+    {...spectator,x:100,y:100});
+  assert.equal(spectatorMove.status,403);
+  assert.match(spectatorMove.data.error,/lecture seule/);
+
+  // Stream accessible au spectateur (premier événement puis on coupe).
+  const controller=new AbortController();
+  const stream=await fetch(base+"/api/rooms/"+code+"/stream?spectatorId="+spectator.spectatorId+"&spectatorToken="+spectator.spectatorToken,
+    {signal:controller.signal});
+  assert.equal(stream.status,200);
+  const reader=stream.body.getReader();
+  const firstChunk=await reader.read();
+  assert.match(new TextDecoder().decode(firstChunk.value),/event: room/);
+  controller.abort();
+  await reader.cancel().catch(()=>{});
+
+  // Déplacement valide de l'hôte invité.
+  const me=hostGame.game.players.find(player=>player.id===host.playerId);
+  // Une direction peut être bloquée par un décor : on essaie les quatre.
+  let moved=null;
+  for(const [dx,dy] of [[40,0],[-40,0],[0,40],[0,-40]]){
+    const attempt=await postJson(base,"/api/rooms/"+code+"/game/move",{...host,x:me.x+dx,y:me.y+dy});
+    if(attempt.status===200){moved=attempt;break;}
+    assert.equal(attempt.status,400);
+    await new Promise(resolve=>setTimeout(resolve,90));
+  }
+  assert.ok(moved,"au moins une direction de déplacement doit passer");
+  const movedMe=moved.data.game.players.find(player=>player.id===host.playerId);
+  assert.ok(movedMe.x!==me.x||movedMe.y!==me.y);
+
+  // Plafond de spectateurs : 1 déjà présent, on remplit jusqu'à 20, le 21e est refusé.
+  for(let i=0;i<19;i++){
+    const extra=await postJson(base,"/api/rooms/"+code+"/spectate",{});
+    assert.equal(extra.status,201);
+  }
+  const tooMany=await postJson(base,"/api/rooms/"+code+"/spectate",{});
+  assert.equal(tooMany.status,409);
+});
+
+test("limitation de débit : login bloqué en 429 après la limite (env de test)",async t=>{
+  const {base}=await startServer(t,{CK_RATE_LIMIT_AUTH:"3"});
+  const statuses=[];
+  let last;
+  for(let i=0;i<5;i++){
+    last=await postJson(base,"/api/account/login",{username:"Testeur",password:"motdepasse123"});
+    statuses.push(last.status);
+  }
+  // Sans base les 3 premières tentatives donnent 503, ensuite 429.
+  assert.deepEqual(statuses,[503,503,503,429,429]);
+  assert.match(last.data.error,/Trop de requêtes/);
+  assert.ok(last.headers.get("retry-after"));
 });
