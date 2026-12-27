@@ -225,3 +225,16 @@ test("limitation de débit : login bloqué en 429 après la limite (env de test)
   assert.match(last.data.error,/Trop de requêtes/);
   assert.ok(last.headers.get("retry-after"));
 });
+
+test("déplacement client : un seul gestionnaire tactile, envois sérialisés, clavier en ligne",async()=>{
+  const {readFile}=await import("node:fs/promises");
+  const app=await readFile(new URL("../client/app.js",import.meta.url),"utf8");
+  const css=await readFile(new URL("../client/styles.css",import.meta.url),"utf8");
+  // Régression 27/12 : deux handlers pointerdown envoyaient chaque déplacement
+  // en double et le serveur refusait la moitié (« trop rapide »).
+  assert.equal((app.match(/closest\("\[data-game-move\]"\)/g)||[]).length,1);
+  assert.match(app,/gameMoveInFlight/);
+  assert.match(app,/Clavier en partie en ligne/);
+  assert.match(css,/\.live-controls button\{touch-action:none/);
+  assert.match(css,/orientation:portrait\)\{\.live-controls\{position:sticky/);
+});

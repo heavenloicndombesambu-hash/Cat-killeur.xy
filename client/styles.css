@@ -204,3 +204,7 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .leaderboard-table th{color:#a5ffea;font-size:12px;letter-spacing:.08em}
 @media (max-width:700px){.leaderboard-table th:nth-child(4),.leaderboard-table td:nth-child(4){display:none}.setting-row{font-size:15px}}
 @media(max-width:620px){.main-nav{grid-template-columns:repeat(4,minmax(0,1fr))}.nav-button.secondary{display:flex}.nav-divider{display:none}}
+
+/* Déplacement tactile fiable en portrait : contrôles collés en bas, gros boutons. */
+.live-controls button{touch-action:none;-webkit-user-select:none;-webkit-touch-callout:none}
+@media(max-width:620px) and (orientation:portrait){.live-controls{position:sticky;bottom:8px;z-index:20;justify-content:center;box-shadow:0 8px 24px #0009}.live-controls button{width:56px;height:52px;font-size:20px}.live-controls span{display:none}}
