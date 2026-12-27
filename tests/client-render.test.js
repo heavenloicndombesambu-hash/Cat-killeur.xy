@@ -160,3 +160,38 @@ test("lobby créateur : durées, rôles et réunion bloquée sur le chat", () =>
   assert.match(app, /bloqué sur le chat/);
   assert.doesNotMatch(app, /ChatGPT|intelligence artificielle/i);
 });
+
+test("chat visible immédiatement : réunion plein écran, onglets, chat de salon (27/12)", () => {
+  // Le panneau de réunion est fixe plein écran : plus besoin de scroller.
+  assert.match(css, /\.meeting-panel\{position:fixed;z-index:80;/);
+  assert.match(css, /100dvh|env\(safe-area-inset-top\)/);
+  // Onglets Discussion / Vote, discussion d'abord pendant la phase de chat.
+  for (const marker of ["data-meeting-tab", "data-meeting-pane", "setMeetingTab", "meeting-pane-chat",
+    "meeting-pane-vote", "data-chat-badge", "La discussion commence"])
+    assert.ok(app.includes(marker), marker + " manquant");
+  const meeting = app.slice(app.indexOf("function meetingHtml"), app.indexOf("function chatMessageHtml"));
+  assert.ok(meeting.indexOf('data-meeting-pane="chat"') < meeting.indexOf('data-meeting-pane="vote"'),
+    "le chat doit venir avant les cartes de vote");
+  assert.ok(meeting.indexOf('id="chat-messages"') < meeting.indexOf('class="vote-grid"'),
+    "les messages doivent précéder la grille de vote dans le DOM");
+  // Le panneau n'est plus enterré à la fin des actions (tâches/pouvoirs).
+  const render = app.slice(app.indexOf("function renderOnlineGame"));
+  assert.ok(render.indexOf("meetingHtml(game)") < render.indexOf('class="live-controls"'),
+    "la réunion doit être rendue juste après la scène");
+  // Bascule automatique vers le vote quand la discussion se termine.
+  assert.match(app, /!discussing&&state\.meetingTab==="chat"&&!state\.meetingTabManual/);
+  // Messages rapides en rangée défilante, saisie toujours visible en bas du panneau.
+  assert.match(css, /\.quick-chat\{flex:none;flex-wrap:nowrap;overflow-x:auto;/);
+  assert.match(css, /\.meeting-chat \.chat-messages\{flex:1;min-height:90px;max-height:none;/);
+  // Chat de salon visible sous le code, saisie préservée pendant les reconstructions.
+  for (const marker of ["lobbyChatHtml", "CHAT DU SALON", "lobby-chat-form", "data-lobby-quick",
+    "sendLobbyChat", "state.lobbyDraft", "lobbyWasFocused"])
+    assert.ok(app.includes(marker), marker + " manquant");
+  const lobby = app.slice(app.indexOf("function lobbyScreen"), app.indexOf("async function startOnlineGame"));
+  assert.ok(lobby.indexOf("lobbyChatHtml(room)") < lobby.indexOf("roomSettingsHtml(room)"),
+    "le chat du salon doit être avant les réglages");
+  assert.match(css, /\.lobby-messages\{max-height:190px;/);
+  // Clavier iPhone : le panneau suit la zone visible, saisie jamais cachée.
+  assert.match(app, /visualViewport/);
+  assert.match(app, /function fitMeetingPanel/);
+});

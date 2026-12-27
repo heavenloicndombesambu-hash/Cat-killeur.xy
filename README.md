@@ -45,7 +45,7 @@ GitHub Actions exécute ces deux commandes lors des push sur main et des pull re
 
 ## Bots configurables
 
-L’hôte peut choisir entre 0 et le nombre de places disponibles moins une place pour lui-même. Les bots sont ajoutés au salon dès sa création. Difficultés proposées : facile, normal, difficile, impossible et démon. Une première boucle automatique de bots existe dans le moteur (déplacements, tâches et actions basiques selon leur équipe). Leur IA va aux objectifs, utilise les pouvoirs, signale les corps et vote selon des indices publics. Pendant les réunions, les bots parlent dans le chat : alibis, accusations, défenses, mensonges des méchants et messages de fantômes, marqués « BOT » dans la discussion.
+L’hôte peut choisir entre 0 et le nombre de places disponibles moins une place pour lui-même. Les bots sont ajoutés au salon dès sa création. Difficultés proposées : facile, normal, difficile, impossible et démon. Une première boucle automatique de bots existe dans le moteur (déplacements, tâches et actions basiques selon leur équipe). Leur IA va aux objectifs, utilise les pouvoirs, signale les corps et vote selon des indices publics. Le salon possède un chat visible sous le code du salon (joueurs et bots « Prêt ! », spectateurs en lecture seule). Pendant les réunions, un panneau plein écran avec onglets Discussion/Vote affiche le chat immédiatement, et les bots y parlent : alibis, accusations, défenses, mensonges des méchants et messages de fantômes, marqués « BOT » dans la discussion.
 
 
 ## Parties en ligne (première version serveur)

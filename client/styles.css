@@ -441,3 +441,51 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 /* Réunion : bloqué sur le chat, carte et contrôles neutralisés */
 .live-game.meeting-locked #joystick,.live-game.meeting-locked .live-controls,.live-game.meeting-locked .action-dock{display:none!important}
 .live-game.meeting-locked .live-stage{filter:saturate(.55) brightness(.8)}
+
+/* Chat visible immédiatement (27/12) : la réunion est un panneau plein écran
+   avec onglets Discussion / Vote. Avant, le chat était tout en bas de la page,
+   après la carte, les tâches et les cartes de vote : invisible sans scroller. */
+.meeting-panel{position:fixed;z-index:80;top:calc(8px + env(safe-area-inset-top));bottom:calc(8px + env(safe-area-inset-bottom));left:8px;right:8px;max-width:980px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:contain}
+.meeting-head{flex:none}.meeting-timer-bar{flex:none}
+.meeting-tabs{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.meeting-tabs button{position:relative;padding:13px 8px;border:2px solid #5e35b1;border-radius:13px;background:#1a0b45;color:#b39ddb;font-size:14px;font-weight:950;letter-spacing:.06em;min-height:50px}
+.meeting-tabs button.active{background:linear-gradient(120deg,#00e5ff,#40c4ff);color:#12082e;border-color:#b3e5fc}
+.tab-badge{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#ff1744;color:#fff;font-size:12px;font-weight:950;vertical-align:2px}
+.tab-badge[hidden]{display:none}
+.meeting-pane{flex:1;min-height:0;display:flex;flex-direction:column}
+.meeting-pane[hidden]{display:none!important}
+.meeting-pane-vote{overflow-y:auto;-webkit-overflow-scrolling:touch}
+.meeting-chat{margin-top:0;flex:1;min-height:0;display:flex;flex-direction:column}
+.meeting-chat .chat-messages{flex:1;min-height:90px;max-height:none;overflow-y:auto;-webkit-overflow-scrolling:touch;align-content:start}
+.chat-empty{margin:0;padding:14px;text-align:center;color:#b39ddb;font-size:14px}
+.quick-chat{flex:none;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px;scrollbar-width:none}
+.quick-chat::-webkit-scrollbar{display:none}
+.quick-chat button{flex:none;min-height:42px}
+.chat-form{flex:none}
+.chat-form input{min-height:50px}
+.chat-form .action-button{min-height:50px}
+.vote-wait{margin:0 0 10px}
+.ghost-note{flex:none;margin-top:10px}
+/* Chat du salon (lobby) : visible juste sous le code, avant les réglages */
+.lobby-chat{margin-top:16px;padding:14px;border:1px solid rgba(96,220,255,.35);border-radius:18px;background:rgba(10,18,44,.55)}
+.lobby-chat h3{margin:0 0 10px;letter-spacing:.08em}
+.lobby-messages{max-height:190px;min-height:74px;overflow-y:auto;-webkit-overflow-scrolling:touch;align-content:start}
+.lobby-quick{margin-top:10px}
+@media(max-width:620px) and (orientation:portrait){
+ .meeting-panel{padding:12px}
+ .meeting-head h3{font-size:17px}
+ .meeting-head p{font-size:12px}
+ .meeting-clock b{font-size:24px}
+ .meeting-timer-bar{margin:9px 0}
+ .lobby-messages{max-height:160px}
+}
+@media(orientation:landscape) and (max-height:520px){
+ .meeting-panel{top:6px;bottom:6px;padding:10px 12px}
+ .meeting-head h3{font-size:16px}
+ .meeting-head p{margin-top:2px;font-size:12px}
+ .meeting-clock b{font-size:20px}
+ .meeting-timer-bar{margin:7px 0}
+ .meeting-tabs button{min-height:42px;padding:9px 8px}
+ .vote-card{min-height:108px}
+ .lobby-messages{max-height:120px}
+}

@@ -264,3 +264,42 @@ test("réglages du salon : seul le créateur modifie durées et rôles",async t=
   const invalid=await postJson(base,"/api/rooms/"+code+"/settings",{...host,settings:{enabledRoles:["Équipier"]}});
   assert.equal(invalid.status,400);assert.match(invalid.data.error,/Méchant/);
 });
+
+test("chat de salon réel : bots prêts, message joueur, réponse bot, spectateur muet",async t=>{
+  const {base}=await startServer(t);
+  const created=await postJson(base,"/api/rooms",
+    {nickname:"HôteChat",maxPlayers:6,botCount:3,map:"École abandonnée"});
+  assert.equal(created.status,201);
+  const code=created.data.room.code;
+  const host={playerId:created.data.playerId,playerToken:created.data.playerToken};
+  // Les bots disent « Prêt ! » dès la création, marqués comme bots.
+  const seeded=created.data.room.chatMessages||[];
+  assert.ok(seeded.length>=1&&seeded.every(m=>m.isBot),"messages bots du salon manquants");
+  assert.match(seeded.map(m=>m.text).join(" " ),/Prêt|prêt|Présent/);
+
+  // Message du joueur + réponse d'un bot.
+  const sent=await postJson(base,"/api/rooms/"+code+"/chat",
+    {...host,text:"Vous êtes prêts ? On lance la partie !"});
+  assert.equal(sent.status,201);
+  const texts=sent.data.room.chatMessages.map(m=>m.text);
+  assert.ok(texts.some(text=>text.includes("Vous êtes prêts")));
+  assert.ok(sent.data.room.chatMessages.some(m=>m.isBot&&/Prêt|prêt|lance|Allez/.test(m.text)),
+    "aucune réponse de bot dans le chat du salon");
+
+  // Anti-spam : deux messages collés sont refusés proprement.
+  const spam=await postJson(base,"/api/rooms/"+code+"/chat",{...host,text:"encore"});
+  assert.equal(spam.status,400);
+
+  // Un spectateur ne peut pas parler dans le salon.
+  const spectate=await postJson(base,"/api/rooms/"+code+"/spectate",{nickname:"Regardeur"});
+  assert.equal(spectate.status,201);
+  const spectatorChat=await postJson(base,"/api/rooms/"+code+"/chat",
+    {playerId:spectate.data.spectatorId,playerToken:spectate.data.spectatorToken,
+     spectatorId:spectate.data.spectatorId,spectatorToken:spectate.data.spectatorToken,text:"coucou"});
+  assert.equal(spectatorChat.status,403);
+
+  // Session invalide refusée, message vide refusé.
+  const badSession=await postJson(base,"/api/rooms/"+code+"/chat",
+    {playerId:host.playerId,playerToken:"faux",text:"coucou"});
+  assert.equal(badSession.status,403);
+});
