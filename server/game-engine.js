@@ -13,16 +13,34 @@ export const ALL_ROLES=Object.freeze([...ROLE_CATALOG.good,...ROLE_CATALOG.evil,
 export const CLASSIC_ROLES=Object.freeze(["Équipier","Détective","Shérif","Protecteur","Inspecteur","Journaliste","Infirmier","Tueur classique","Métamorphe","Ninja","Faussaire","Hologramme","Pélican","Mentaliste","Death Note","Voleur"]);
 export const DISCUSSION_OPTIONS=Object.freeze([0,12,15,30,45,60]);
 export const VOTE_OPTIONS=Object.freeze([30,48,60,90]);
-export const DEFAULT_ROOM_SETTINGS=Object.freeze({discussionSeconds:12,voteSeconds:48,enabledRoles:ALL_ROLES});
+export const PLAYER_SPEED_OPTIONS=Object.freeze([0.75,1,1.25,1.5]);
+export const VISION_OPTIONS=Object.freeze([180,260,340,460]);
+export const KILL_COOLDOWN_OPTIONS=Object.freeze([15,25,35,45]);
+export const TASK_COUNT_OPTIONS=Object.freeze([4,5,6,7,8]);
+export const EMERGENCY_OPTIONS=Object.freeze([0,1,2]);
+export const TASK_MINI_GAMES=Object.freeze(["fils","jauge","code","tri","nettoyage","interrupteurs"]);
+export const SABOTAGE_DEFS=Object.freeze({
+  electricite:{label:"Panne électrique",icon:"⚡",durationMs:90000,critical:false},
+  reacteur:{label:"Réacteur critique",icon:"☢️",durationMs:45000,critical:true},
+  portes:{label:"Portes verrouillées",icon:"🚪",durationMs:12000,critical:false},
+  communications:{label:"Communications brouillées",icon:"📡",durationMs:60000,critical:false},
+  cantine:{label:"Cantine sabotée",icon:"🍽️",durationMs:60000,critical:true}
+});
+export const DEFAULT_ROOM_SETTINGS=Object.freeze({discussionSeconds:12,voteSeconds:48,enabledRoles:ALL_ROLES,playerSpeed:1,visionRadius:340,killCooldownSeconds:25,taskCount:6,emergencyCount:1});
 export function normalizeRoomSettings(input={}){
   const src=input&&typeof input==="object"?input:{};
   const discussionSeconds=DISCUSSION_OPTIONS.includes(Number(src.discussionSeconds))?Number(src.discussionSeconds):DEFAULT_ROOM_SETTINGS.discussionSeconds;
   const voteSeconds=VOTE_OPTIONS.includes(Number(src.voteSeconds))?Number(src.voteSeconds):DEFAULT_ROOM_SETTINGS.voteSeconds;
+  const playerSpeed=PLAYER_SPEED_OPTIONS.includes(Number(src.playerSpeed))?Number(src.playerSpeed):DEFAULT_ROOM_SETTINGS.playerSpeed;
+  const visionRadius=VISION_OPTIONS.includes(Number(src.visionRadius))?Number(src.visionRadius):DEFAULT_ROOM_SETTINGS.visionRadius;
+  const killCooldownSeconds=KILL_COOLDOWN_OPTIONS.includes(Number(src.killCooldownSeconds))?Number(src.killCooldownSeconds):DEFAULT_ROOM_SETTINGS.killCooldownSeconds;
+  const taskCount=TASK_COUNT_OPTIONS.includes(Number(src.taskCount))?Number(src.taskCount):DEFAULT_ROOM_SETTINGS.taskCount;
+  const emergencyCount=EMERGENCY_OPTIONS.includes(Number(src.emergencyCount))?Number(src.emergencyCount):DEFAULT_ROOM_SETTINGS.emergencyCount;
   let enabledRoles=Array.isArray(src.enabledRoles)?[...new Set(src.enabledRoles.filter(r=>ALL_ROLES.includes(r)))]:[...ALL_ROLES];
   if(!enabledRoles.includes("Équipier"))enabledRoles=["Équipier",...enabledRoles];
   if(!enabledRoles.some(r=>ROLE_CATALOG.evil.includes(r)))throw new Error("Il faut au moins un rôle Méchant activé pour jouer.");
   if(!enabledRoles.some(r=>ROLE_CATALOG.good.includes(r)))throw new Error("Il faut au moins un rôle Gentil activé pour jouer.");
-  return {discussionSeconds,voteSeconds,enabledRoles};
+  return {discussionSeconds,voteSeconds,enabledRoles,playerSpeed,visionRadius,killCooldownSeconds,taskCount,emergencyCount};
 }
 // Cartes : voir server/maps.js (9 cartes, géométries et tâches propres).
 // Compatibilité : obstacles/tâches de la carte par défaut.
@@ -76,6 +94,103 @@ const now = () => Date.now();
 const pick = values => values[Math.floor(Math.random()*values.length)];
 const shuffle = values => [...values].sort(()=>Math.random()-.5);
 
+// ---- Vision limitée, ligne de vue, passages secrets, sabotages ----
+function segmentRectInterior(x1,y1,x2,y2,o){
+  const dx=x2-x1,dy=y2-y1;let t0=0,t1=1;
+  for(const [pp,q] of [[-dx,x1-o.x],[dx,o.x+o.w-x1],[-dy,y1-o.y],[dy,o.y+o.h-y1]]){
+    if(pp===0){if(q<0)return false;}
+    else{const r=q/pp;if(pp<0){if(r>t1)return false;if(r>t0)t0=r;}else{if(r<t0)return false;if(r<t1)t1=r;}}
+  }
+  if(t0>t1)return false;
+  const tm=(t0+t1)/2,mx=x1+dx*tm,my=y1+dy*tm;
+  return mx>o.x&&mx<o.x+o.w&&my>o.y&&my<o.y+o.h;
+}
+function lineOfSightBlocked(game,x1,y1,x2,y2){
+  return gameMap(game).obstacles.some(o=>{
+    const startInside=x1>o.x&&x1<o.x+o.w&&y1>o.y&&y1<o.y+o.h;
+    const endInside=x2>o.x&&x2<o.x+o.w&&y2>o.y&&y2<o.y+o.h;
+    if(startInside||endInside)return false;
+    return segmentRectInterior(x1,y1,x2,y2,o);
+  });
+}
+export function effectiveVisionRadius(game,viewer){
+  if(!viewer||!viewer.alive||game.meeting||game.status!=="playing")return Infinity;
+  const settings=normalizeRoomSettings(game.settings);
+  const team=game.roles[viewer.id]?.team;
+  let radius=settings.visionRadius*(team==="evil"?1.25:1);
+  if(game.sabotage?.type==="electricite")radius*=team==="evil"?0.95:team==="neutral"?0.65:0.38;
+  return Math.round(radius);
+}
+function canSeePoint(game,viewer,x,y){
+  const radius=effectiveVisionRadius(game,viewer);
+  if(!Number.isFinite(radius))return true;
+  if(Math.hypot(viewer.x-x,viewer.y-y)>radius)return false;
+  return !lineOfSightBlocked(game,viewer.x,viewer.y,x,y);
+}
+export function ventPoints(game){
+  const links=[[1,4],[0,4],[3,4],[2,4],[0,1,2,3]];
+  return gameMap(game).vents.map((v,i)=>({id:"vent-"+i,x:v.x,y:v.y,links:(links[i]||[]).map(n=>"vent-"+n)}));
+}
+function canUseVent(game,player){
+  if(!player)return false;
+  const role=game.roles[player.id];
+  const effective=role?.role==="Voleur"&&player.stolenUntil>now()?player.stolenRole:role?.role;
+  return role?.team==="evil"||effective==="Ingénieur";
+}
+function recordVentSightings(game,player,action){
+  game.ventSightings??=[];
+  for(const witness of game.players){
+    if(witness.id===player.id||!witness.alive)continue;
+    if(game.roles[witness.id]?.team==="evil")continue;
+    if(canSeePoint(game,witness,player.x,player.y)){
+      game.ventSightings.push({id:randomUUID(),witnessId:witness.id,playerId:player.id,nickname:player.nickname,action,at:now(),x:player.x,y:player.y});
+      witness.suspicion??={};witness.suspicion[player.id]=Math.max(witness.suspicion[player.id]||0,5);
+    }
+  }
+  if(game.ventSightings.length>40)game.ventSightings.splice(0,game.ventSightings.length-40);
+}
+export function sabotageRepairPoints(game,type){
+  const map=gameMap(game),pts=map.sabotagePoints||{};
+  const taskAt=i=>{const t=map.tasks[i%map.tasks.length];return{x:t.x,y:t.y,room:t.room};};
+  if(type==="electricite")return[{id:"repair-a",label:"Tableau électrique",...(pts.electricite||taskAt(1))}];
+  if(type==="cantine")return[{id:"repair-a",label:"Cuisine",...(pts.cantine||taskAt(2))}];
+  if(type==="communications")return[{id:"repair-a",label:"Antenne",...taskAt(map.tasks.length-1)}];
+  if(type==="reacteur")return[{id:"repair-a",label:"Console A",...taskAt(0)},{id:"repair-b",label:"Console B",...taskAt(6)}];
+  return [];
+}
+export function sabotageDoors(game){
+  if(game.sabotage?.type!=="portes")return [];
+  return [
+    {id:"door-1",x1:350,y1:292,x2:350,y2:408},
+    {id:"door-2",x1:650,y1:292,x2:650,y2:408},
+    {id:"door-3",x1:442,y1:250,x2:558,y2:250},
+    {id:"door-4",x1:442,y1:450,x2:558,y2:450}
+  ];
+}
+function segmentsCross(ax,ay,bx,by,cx,cy,dx,dy){
+  const d=(bx-ax)*(dy-cy)-(by-ay)*(dx-cx);
+  if(!d)return false;
+  const t=((cx-ax)*(dy-cy)-(cy-ay)*(dx-cx))/d;
+  const u=((cx-ax)*(by-ay)-(cy-ay)*(bx-ax))/d;
+  return t>0&&t<1&&u>0&&u<1;
+}
+function doorBlocked(game,x1,y1,x2,y2){
+  return sabotageDoors(game).some(d=>segmentsCross(x1,y1,x2,y2,d.x1,d.y1,d.x2,d.y2));
+}
+function publicSabotage(game){
+  if(!game.sabotage)return null;
+  const def=SABOTAGE_DEFS[game.sabotage.type]||{label:game.sabotage.type,icon:"⚠️",critical:false};
+  return {type:game.sabotage.type,label:def.label,icon:def.icon,critical:def.critical,startedAt:game.sabotage.startedAt,endsAt:game.sabotage.endsAt,repaired:game.sabotage.repaired,
+    points:sabotageRepairPoints(game,game.sabotage.type).map(pt=>({...pt,activeUntil:game.sabotage.activePoints?.[pt.id]||0,active:(game.sabotage.activePoints?.[pt.id]||0)>now()})),
+    doors:sabotageDoors(game)};
+}
+function clearSabotage(game,reason){
+  const type=game.sabotage?.type;
+  game.sabotage=null;
+  for(const p of game.players)if(game.roles[p.id]?.team==="evil")p.sabotageReadyAt=now()+30000;
+  event(game,"sabotage-ended",{type,reason});
+}
+
 export function createGame(room) {
   if (!room || room.players.length < 4) throw new Error("Il faut au moins 4 joueurs pour commencer.");
   if (room.players.some(p=>!p.ready && !p.isBot)) throw new Error("Tous les joueurs humains doivent être prêts.");
@@ -99,14 +214,16 @@ export function createGame(room) {
   for(const p of evil)roles[p.id]={role:roleFor(p,"evil"),team:"evil"};
   for(const p of neutral)roles[p.id]={role:roleFor(p,"neutral"),team:"neutral"};
   for(const p of good)roles[p.id]={role:roleFor(p,"good"),team:"good"};
-  const taskCount=6;
+  const taskCount=settings.taskCount;
   const assignments={};
-  for(const p of good){assignments[p.id]=shuffle(map.tasks).slice(0,taskCount).map(t=>({...t,completed:false}));}
+  good.forEach((p,playerIndex)=>{
+    assignments[p.id]=shuffle(map.tasks).slice(0,taskCount).map((t,i)=>({...t,completed:false,miniGame:TASK_MINI_GAMES[(i+playerIndex)%TASK_MINI_GAMES.length]}));
+  });
   return {
     id:randomUUID(),roomCode:room.code,map:map.name,status:"playing",startedAt:now(),settings,
-    players:room.players.map((p,index)=>({id:p.id,nickname:p.nickname,accountId:p.accountId||null,cosmetics:p.cosmetics||{skinId:null,petId:null,accessoryId:null,decorationId:null},isBot:!!p.isBot,difficulty:p.difficulty||"normal",alive:true,lives:2,...safeSpawn(index,map),lastActionAt:now()})),
+    players:room.players.map((p,index)=>({killReadyAt:roles[p.id]?.team==="evil"?now()+10000:0,sabotageReadyAt:now()+15000,id:p.id,nickname:p.nickname,accountId:p.accountId||null,cosmetics:p.cosmetics||{skinId:null,petId:null,accessoryId:null,decorationId:null},isBot:!!p.isBot,difficulty:p.difficulty||"normal",alive:true,lives:2,...safeSpawn(index,map),lastActionAt:now()})),
     roles, tasks:assignments, taskProgress:0, totalTasks:good.length*taskCount,
-    bodies:[], holograms:[], articles:[], judgePowerUsed:{}, emergencyUsed:{}, meeting:null, lastMeetingResult:null, sabotage:null, events:[], winner:null, turn:0
+    bodies:[], holograms:[], articles:[], judgePowerUsed:{}, emergencyUsed:{}, taskAttempts:{}, ventSightings:[], meeting:null, lastMeetingResult:null, sabotage:null, events:[], winner:null, turn:0
   };
 }
 export function publicGame(game,viewerId) {
@@ -114,18 +231,37 @@ export function publicGame(game,viewerId) {
   const viewer=game.players.find(p=>p.id===viewerId);
   // Fantômes actifs : un mort n'est visible que par les morts, les spectateurs et lui-même.
   const viewerSeesGhosts=!viewer||!viewer.alive;
+  const vision=effectiveVisionRadius(game,viewer);
+  const commsDown=game.sabotage?.type==="communications"&&viewer?.alive;
+  const visiblePlayer=p=>{
+    if(p.id===viewerId)return true;
+    if(p.invisibleUntil>now())return false;
+    if(!p.alive)return viewerSeesGhosts;
+    if(p.inVent&&viewer?.alive)return false;
+    return canSeePoint(game,viewer,p.x,p.y);
+  };
   return {
     id:game.id,roomCode:game.roomCode,map:gameMap(game).name,mapData:publicMapData(game.map),status:game.status,settings:normalizeRoomSettings(game.settings),
-    players:game.players.filter(p=>(p.id===viewerId||!(p.invisibleUntil>now()))&&(p.alive||viewerSeesGhosts)).map(p=>({id:p.id,nickname:p.disguiseUntil>now()&&p.disguiseName?p.disguiseName:p.nickname,isBot:p.isBot,alive:p.alive,ghost:!p.alive,x:p.x,y:p.y,disguised:!!(p.disguiseUntil>now()),cosmetics:p.cosmetics||{skinId:null,petId:null,accessoryId:null,decorationId:null}})),
+    aliveCount:game.players.filter(p=>p.alive).length,totalPlayers:game.players.length,
+    yourVisionRadius:Number.isFinite(vision)?vision:null,
+    players:game.players.filter(visiblePlayer).map(p=>({id:p.id,nickname:p.disguiseUntil>now()&&p.disguiseName?p.disguiseName:p.nickname,isBot:p.isBot,alive:p.alive,ghost:!p.alive,x:p.x,y:p.y,disguised:!!(p.disguiseUntil>now()),inVent:p.id===viewerId?!!p.inVent:false,ventingUntil:p.ventAnimUntil||0,cosmetics:p.cosmetics||{skinId:null,petId:null,accessoryId:null,decorationId:null}})),
     youAreGhost:!!viewer&&!viewer.alive,
     yourRole:viewerRole?{...viewerRole}:null,
-    yourTasks:game.tasks[viewerId]||[],yourStolenRole:game.players.find(p=>p.id===viewerId)?.stolenUntil>now()?game.players.find(p=>p.id===viewerId)?.stolenRole:null,yourGuessesUsed:game.players.find(p=>p.id===viewerId)?.guessesUsed||0,yourGuessMistakes:game.players.find(p=>p.id===viewerId)?.guessMistakes||0,yourLives:game.players.find(p=>p.id===viewerId)?.lives??null,killCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.killReadyAt||0,yourPowerCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.powerReadyAt||0,taskProgress:game.taskProgress,totalTasks:effectiveTotalTasks(game),
+    yourTasks:commsDown?[]:(game.tasks[viewerId]||[]),tasksHidden:!!commsDown,
+    vents:canUseVent(game,viewer)?ventPoints(game):[],
+    yourVent:viewer?.inVent?{ventId:viewer.inVent,enteredAt:viewer.ventEnteredAt||0}:null,
+    yourVentSightings:(game.ventSightings||[]).filter(v=>v.witnessId===viewerId).slice(-5),
+    yourStolenRole:viewer?.stolenUntil>now()?viewer?.stolenRole:null,yourGuessesUsed:viewer?.guessesUsed||0,yourGuessMistakes:viewer?.guessMistakes||0,yourLives:viewer?.lives??null,
+    killCooldownEndsAt:viewer?.killReadyAt||0,sabotageCooldownEndsAt:viewer?.sabotageReadyAt||0,yourPowerCooldownEndsAt:viewer?.powerReadyAt||0,
+    emergencyLeft:Math.max(0,normalizeRoomSettings(game.settings).emergencyCount-(game.emergencyUsed?.[viewerId]||0)),
+    taskProgress:game.taskProgress,totalTasks:effectiveTotalTasks(game),
     obstacles:gameMap(game).obstacles.map(o=>({...o})),
-    bodies:game.bodies.map(b=>({id:b.id,reported:b.reported,x:Number.isFinite(b.x)?b.x:null,y:Number.isFinite(b.y)?b.y:null})),holograms:(game.holograms||[]).filter(h=>h.expiresAt>now()).map(h=>({id:h.id,x:h.x,y:h.y,ownerId:h.ownerId,path:h.path,createdAt:h.createdAt,expiresAt:h.expiresAt})),
+    bodies:game.bodies.filter(b=>game.meeting||game.status!=="playing"||!Number.isFinite(b.x)||canSeePoint(game,viewer,b.x,b.y)).map(b=>({id:b.id,reported:b.reported,x:Number.isFinite(b.x)?b.x:null,y:Number.isFinite(b.y)?b.y:null})),
+    holograms:(game.holograms||[]).filter(h=>h.expiresAt>now()&&canSeePoint(game,viewer,h.x,h.y)).map(h=>({id:h.id,x:h.x,y:h.y,ownerId:h.ownerId,path:h.path,createdAt:h.createdAt,expiresAt:h.expiresAt})),
     articles:(game.articles||[]).slice(-3).map(a=>({id:a.id,at:a.at,text:a.text})),
     meeting:game.meeting?{id:game.meeting.id,kind:game.meeting.kind||"report",reportedBy:game.meeting.reportedBy||null,reporterNickname:game.players.find(p=>p.id===game.meeting.reportedBy)?.nickname||null,startedAt:game.meeting.startedAt,discussionEndsAt:game.meeting.discussionEndsAt||game.meeting.startedAt,endsAt:game.meeting.endsAt,discussionSeconds:game.meeting.discussionSeconds??12,voteSeconds:game.meeting.voteSeconds??48,submitted:Object.keys(game.meeting.votes).length,votedIds:Object.keys(game.meeting.votes),aliveCount:game.players.filter(p=>p.alive).length,yourVote:game.meeting.votes[viewerId]?.target||null,messages:(game.meeting.messages||[]).filter(m=>viewerSeesGhosts||!m.ghost).map(m=>({...m}))}:null,
     lastMeetingResult:game.lastMeetingResult?{...game.lastMeetingResult,votes:(game.lastMeetingResult.votes||[]).map(v=>({...v}))}:null,
-    sabotage:game.sabotage?{type:game.sabotage.type,endsAt:game.sabotage.endsAt,repaired:game.sabotage.repaired}:null,
+    sabotage:publicSabotage(game),
     winner:game.winner
   };
 }
@@ -150,21 +286,113 @@ export function movePlayer(game,playerId,x,y){
   // Un fantôme se déplace aussi, et il traverse les obstacles.
   const player=game.players.find(p=>p.id===playerId);if(game.meeting)throw new Error("Réunion en cours : tu es bloqué sur le chat jusqu'à la fin du vote.");if(game.status!=="playing"||!player)throw new Error("Déplacement impossible.");
   if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>1000||y<0||y>700)throw new Error("Position invalide.");
-  if(Math.hypot(x-player.x,y-player.y)>115)throw new Error("Déplacement trop rapide.");
+  if(player.inVent)throw new Error("Tu es dans un passage secret : sors-en d'abord.");
+  const speed=normalizeRoomSettings(game.settings).playerSpeed;
+  if(Math.hypot(x-player.x,y-player.y)>85*speed+30)throw new Error("Déplacement trop rapide.");
   if(now()-(player.lastMoveAt||0)<70)throw new Error("Déplacement trop rapide.");
   if(player.alive&&segmentBlocked(player.x,player.y,x,y,gameMap(game)))throw new Error("Un obstacle bloque le passage.");
+  if(player.alive&&doorBlocked(game,player.x,player.y,x,y))throw new Error("🚪 Porte verrouillée par le sabotage !");
   player.x=x;player.y=y;player.lastActionAt=now();player.lastMoveAt=now();event(game,"move",{playerId,x,y});return player;
 }
-export function completeTask(game,playerId,taskId){
-  // Fantôme actif : un gentil mort termine ses tâches pour aider son équipe.
+function taskChallenge(task){
+  const type=task.miniGame||"fils";
+  if(type==="fils"){
+    const colors=["rouge","bleu","jaune","vert"];
+    const sequence=shuffle(colors);
+    return {challenge:{type,title:"Branche les fils",instruction:"Touche les fils dans l'ordre affiché.",options:shuffle(colors),sequence},solution:{sequence}};
+  }
+  if(type==="jauge")return {challenge:{type,title:"Remplis la jauge",instruction:"Maintiens le bouton jusqu'à la zone verte, puis relâche.",targetMs:1800},solution:{minMs:1500,maxMs:3200}};
+  if(type==="code"){
+    const code=String(Math.floor(1000+Math.random()*9000));
+    return {challenge:{type,title:"Tape le code",instruction:"Mémorise le code, puis tape-le sur le clavier.",code},solution:{code}};
+  }
+  if(type==="tri"){
+    const items=[{id:"pomme",label:"🍎 Pomme",bin:"nourriture"},{id:"cle",label:"🔑 Clé",bin:"outils"},{id:"fromage",label:"🧀 Fromage",bin:"nourriture"},{id:"tournevis",label:"🪛 Tournevis",bin:"outils"}];
+    return {challenge:{type,title:"Trie les objets",instruction:"Range chaque objet dans le bon bac.",bins:["nourriture","outils"],items:items.map(({id,label})=>({id,label}))},
+      solution:{placements:Object.fromEntries(items.map(i=>[i.id,i.bin]))}};
+  }
+  if(type==="nettoyage"){
+    const spots=["spot-1","spot-2","spot-3","spot-4","spot-5"];
+    return {challenge:{type,title:"Nettoie les traces",instruction:"Frotte toutes les traces de pattes.",spots},solution:{cleaned:spots}};
+  }
+  const states=[false,true,false,true];
+  return {challenge:{type:"interrupteurs",title:"Remets les interrupteurs",instruction:"Allume tous les interrupteurs.",states},solution:{states:[true,true,true,true]}};
+}
+function validateTaskProof(attempt,proof){
+  if(!attempt||!proof||proof.attemptId!==attempt.id)throw new Error("Termine le mini-jeu de la tâche pour la valider.");
+  if(now()>attempt.expiresAt)throw new Error("Mini-jeu expiré : recommence la tâche.");
+  if(now()-attempt.startedAt<450)throw new Error("Mini-jeu trop rapide : joue-le vraiment !");
+  const sol=attempt.solution,type=attempt.challenge.type;
+  const sameArray=(a,b)=>Array.isArray(a)&&a.length===b.length&&a.every((v,i)=>v===b[i]);
+  let ok=false;
+  if(type==="fils")ok=sameArray(proof.sequence,sol.sequence);
+  else if(type==="jauge")ok=Number(proof.heldMs)>=sol.minMs&&Number(proof.heldMs)<=sol.maxMs&&now()-attempt.startedAt>=Number(proof.heldMs)-350;
+  else if(type==="code")ok=String(proof.code||"")===sol.code;
+  else if(type==="tri")ok=Object.entries(sol.placements).every(([id,bin])=>proof.placements?.[id]===bin);
+  else if(type==="nettoyage")ok=sol.cleaned.every(id=>(proof.cleaned||[]).includes(id));
+  else if(type==="interrupteurs")ok=sameArray(proof.states,sol.states);
+  if(!ok)throw new Error("Mini-jeu pas réussi : réessaie !");
+}
+export function startTask(game,playerId,taskId){
   const player=game.players.find(p=>p.id===playerId);const role=game.roles[playerId];
-  if(game.meeting)throw new Error("Réunion en cours : les tâches attendront la fin du vote.");if(game.status!=="playing"||!player||role?.team!=="good")throw new Error("Seuls les joueurs de l'équipe des gentils peuvent accomplir les tâches.");
+  if(game.meeting)throw new Error("Réunion en cours : les tâches attendront la fin du vote.");
+  if(game.status!=="playing"||!player||role?.team!=="good")throw new Error("Seuls les joueurs de l'équipe des gentils peuvent accomplir les tâches.");
+  if(player.inVent)throw new Error("Sors du passage secret d'abord.");
   const task=game.tasks[playerId]?.find(t=>t.id===taskId);if(!task)throw new Error("Tâche introuvable.");
   if(task.completed)throw new Error("Cette tâche est déjà terminée.");
   if(Number.isFinite(task.x)&&Number.isFinite(task.y)&&Math.hypot(player.x-task.x,player.y-task.y)>TASK_RANGE)throw new Error("Tu es trop loin : va dans "+task.room+" pour faire cette tâche.");
+  const {challenge,solution}=taskChallenge(task);
+  const attempt={id:randomUUID(),taskId,startedAt:now(),expiresAt:now()+120000,challenge,solution};
+  game.taskAttempts??={};game.taskAttempts[playerId]=attempt;
+  return {attemptId:attempt.id,taskId,taskName:task.name,room:task.room,challenge,expiresAt:attempt.expiresAt};
+}
+export function completeTask(game,playerId,taskId,proof){
+  // Fantôme actif : un gentil mort termine ses tâches pour aider son équipe.
+  // Un humain doit réussir le mini-jeu (preuve vérifiée serveur) ; les bots
+  // prennent le temps de la tâche côté moteur (botTaskTurns).
+  const player=game.players.find(p=>p.id===playerId);const role=game.roles[playerId];
+  if(game.meeting)throw new Error("Réunion en cours : les tâches attendront la fin du vote.");if(game.status!=="playing"||!player||role?.team!=="good")throw new Error("Seuls les joueurs de l'équipe des gentils peuvent accomplir les tâches.");
+  if(player.inVent)throw new Error("Sors du passage secret d'abord.");
+  const task=game.tasks[playerId]?.find(t=>t.id===taskId);if(!task)throw new Error("Tâche introuvable.");
+  if(task.completed)throw new Error("Cette tâche est déjà terminée.");
+  if(Number.isFinite(task.x)&&Number.isFinite(task.y)&&Math.hypot(player.x-task.x,player.y-task.y)>TASK_RANGE)throw new Error("Tu es trop loin : va dans "+task.room+" pour faire cette tâche.");
+  if(!player.isBot)validateTaskProof(game.taskAttempts?.[playerId]?.taskId===taskId?game.taskAttempts[playerId]:null,proof);
+  if(game.taskAttempts)delete game.taskAttempts[playerId];
   task.completed=true;game.taskProgress++;event(game,"task",{playerId,taskId});
   checkTaskWin(game);
   return {task,taskProgress:game.taskProgress,totalTasks:effectiveTotalTasks(game)};
+}
+export function useVent(game,playerId,action,targetVentId){
+  const player=alive(game,playerId);
+  if(game.status!=="playing"||!player||game.meeting)throw new Error("Passage secret indisponible.");
+  if(!canUseVent(game,player))throw new Error("Seuls les méchants et l'Ingénieur peuvent utiliser les passages secrets.");
+  const vents=ventPoints(game);
+  if(action==="enter"){
+    if(player.inVent)throw new Error("Tu es déjà dans un passage secret.");
+    if((player.ventReadyAt||0)>now())throw new Error("Passage secret en recharge.");
+    const vent=vents.filter(v=>Math.hypot(v.x-player.x,v.y-player.y)<=95).sort((a,b)=>Math.hypot(a.x-player.x,a.y-player.y)-Math.hypot(b.x-player.x,b.y-player.y))[0];
+    if(!vent)throw new Error("Approche-toi d'une bouche de passage secret.");
+    player.x=vent.x;player.y=vent.y;player.inVent=vent.id;player.ventEnteredAt=now();player.ventAnimUntil=now()+700;
+    recordVentSightings(game,player,"enter");
+    event(game,"vent-enter",{playerId,ventId:vent.id});
+    return {type:"vent-enter",ventId:vent.id,links:vent.links};
+  }
+  if(!player.inVent)throw new Error("Tu n'es pas dans un passage secret.");
+  const current=vents.find(v=>v.id===player.inVent);
+  if(action==="travel"){
+    const dest=vents.find(v=>v.id===targetVentId);
+    if(!dest||!current?.links.includes(dest.id))throw new Error("Ce passage n'est pas relié à celui-ci.");
+    player.x=dest.x;player.y=dest.y;player.inVent=dest.id;player.ventAnimUntil=now()+700;
+    event(game,"vent-travel",{playerId,ventId:dest.id});
+    return {type:"vent-travel",ventId:dest.id,links:dest.links};
+  }
+  if(action==="exit"){
+    player.inVent=null;player.ventEnteredAt=0;player.ventReadyAt=now()+3000;player.ventAnimUntil=now()+700;
+    recordVentSightings(game,player,"exit");
+    event(game,"vent-exit",{playerId,ventId:current?.id});
+    return {type:"vent-exit",ventId:current?.id};
+  }
+  throw new Error("Action de passage inconnue.");
 }
 export function eliminatePlayer(game,playerId,targetId){
   const attacker=alive(game,playerId),target=alive(game,targetId);
@@ -176,6 +404,7 @@ export function eliminatePlayer(game,playerId,targetId){
   const thiefAttacker=attackerRole?.role==="Voleur"&&attacker.stolenUntil>nowAt&&["Tueur classique","Métamorphe","Ninja","Sniper","Hologramme","Faussaire","Shérif","Pélican","Death Note"].includes(attacker.stolenRole);
   if(attackerRole?.team!=="evil"&&!isSheriff&&!neutralAttacker&&!thiefAttacker)throw new Error("Ton rôle ne permet pas cette élimination.");
   if(game.meeting)throw new Error("Attends la fin du vote.");
+  if(attacker.inVent||target.inVent)throw new Error("Élimination impossible dans un passage secret.");
   if(attackerRole?.team==="evil"&&game.roles[targetId]?.team==="evil")throw new Error("Tu ne peux pas éliminer un allié.");
   if((attacker.killReadyAt||0)>nowAt)throw new Error("Action indisponible : attends la fin du délai.");
   const distance=Math.hypot(attacker.x-target.x,attacker.y-target.y);
@@ -185,7 +414,7 @@ export function eliminatePlayer(game,playerId,targetId){
   if((target.protectedUntil||0)>nowAt)throw new Error("Ce joueur est protégé pour le moment.");
   if(isSheriff&&game.roles[targetId]?.team!=="evil"){
     attacker.alive=false;
-    attacker.killReadyAt=nowAt+25000;
+    attacker.killReadyAt=nowAt+normalizeRoomSettings(game.settings).killCooldownSeconds*1000;
     const body={id:randomUUID(),playerId:attacker.id,reported:false,x:attacker.x,y:attacker.y,createdAt:nowAt};
     game.bodies.push(body);
     event(game,"sheriff-mistake",{playerId,targetId,bodyId:body.id});
@@ -194,12 +423,12 @@ export function eliminatePlayer(game,playerId,targetId){
     else if(evilCount>=living.length-evilCount){game.status="finished";game.winner="evil";event(game,"win",{winner:"evil"});}
     return {bodyId:body.id,sheriffMistake:true,cooldownEndsAt:attacker.killReadyAt};
   }
-  if(game.roles[target.id]?.role==="Pélican"&&(target.lives??2)>1){target.lives=(target.lives??2)-1;target.protectedUntil=nowAt+1500;attacker.killReadyAt=nowAt+25000;event(game,"pelican-life",{playerId:attacker.id,targetId:target.id,lives:target.lives});return {pelicanLife:true,lives:target.lives,cooldownEndsAt:attacker.killReadyAt};}
+  if(game.roles[target.id]?.role==="Pélican"&&(target.lives??2)>1){target.lives=(target.lives??2)-1;target.protectedUntil=nowAt+1500;attacker.killReadyAt=nowAt+normalizeRoomSettings(game.settings).killCooldownSeconds*1000;event(game,"pelican-life",{playerId:attacker.id,targetId:target.id,lives:target.lives});return {pelicanLife:true,lives:target.lives,cooldownEndsAt:attacker.killReadyAt};}
   target.alive=false;
   const pelican=attackerRole?.role==="Pélican";
   const body=pelican?null:{id:randomUUID(),playerId:target.id,reported:false,x:target.x,y:target.y,createdAt:nowAt};
   if(body)game.bodies.push(body);
-  attacker.killReadyAt=nowAt+(attackerRole?.role==="Voleur"?0:attackerRole?.role==="Death Note"?90000:pelican?20000:25000);
+  attacker.killReadyAt=nowAt+(attackerRole?.role==="Voleur"?0:attackerRole?.role==="Death Note"?90000:pelican?20000:normalizeRoomSettings(game.settings).killCooldownSeconds*1000);
   event(game,pelican?"pelican-devour":isSheriff?"sheriff-shot":"elimination",{playerId,targetId:target.id,bodyId:body?.id||null});
   const living=game.players.filter(p=>p.alive);
   const evilCount=living.filter(p=>game.roles[p.id]?.team==="evil").length;
@@ -210,7 +439,7 @@ export function eliminatePlayer(game,playerId,targetId){
 }
 export function useRolePower(game,playerId,power,targetId,guessRole){
   const player=alive(game,playerId);
-  if(game.status!=="playing"||!player||game.meeting)throw new Error("Pouvoir indisponible.");
+  if(game.status!=="playing"||!player||game.meeting||player.inVent)throw new Error("Pouvoir indisponible.");
   const baseRole=game.roles[playerId]?.role,nowAt=now();
   const role=baseRole==="Voleur"&&player.stolenUntil>nowAt?player.stolenRole:baseRole;
   const noCooldown=["Mentaliste","Voleur"].includes(baseRole);
@@ -320,20 +549,42 @@ export function useRolePower(game,playerId,power,targetId,guessRole){
 }
 export function startSabotage(game,playerId,type){
   if(game.meeting)throw new Error("Réunion en cours : sabotage impossible.");
-  const player=alive(game,playerId);if(game.status!=="playing"||game.sabotage||game.roles[playerId]?.team!=="evil")throw new Error("Sabotage indisponible.");
-  if(!["cantine","electricite"].includes(type))throw new Error("Sabotage inconnu.");
-  game.sabotage={type,startedAt:now(),endsAt:now()+90000,repaired:false};event(game,"sabotage",{type});
-  return game.sabotage;
+  const player=alive(game,playerId);
+  if(game.status!=="playing"||game.sabotage||game.roles[playerId]?.team!=="evil"||player?.inVent)throw new Error("Sabotage indisponible.");
+  if(!SABOTAGE_DEFS[type])throw new Error("Sabotage inconnu.");
+  if((player.sabotageReadyAt||0)>now())throw new Error("Sabotage en recharge : attends encore "+Math.ceil((player.sabotageReadyAt-now())/1000)+" s.");
+  const def=SABOTAGE_DEFS[type];
+  game.sabotage={type,startedAt:now(),endsAt:now()+def.durationMs,repaired:false,activePoints:{}};
+  event(game,"sabotage",{type});
+  return publicSabotage(game);
 }
-export function repairSabotage(game,playerId){
+export function repairSabotage(game,playerId,pointId){
   if(game.meeting)throw new Error("Réunion en cours : réparation impossible.");
-  if(game.status!=="playing"||!alive(game,playerId)||game.roles[playerId]?.team==="evil"||!game.sabotage)throw new Error("Aucun sabotage à réparer.");
-  game.sabotage.repaired=true;game.sabotage=null;event(game,"sabotage-repaired",{playerId});return true;
+  const player=alive(game,playerId);
+  if(game.status!=="playing"||!player||game.roles[playerId]?.team==="evil"||!game.sabotage||player.inVent)throw new Error("Aucun sabotage à réparer.");
+  if(game.sabotage.type==="portes")throw new Error("Les portes se rouvrent toutes seules dans quelques secondes.");
+  const points=sabotageRepairPoints(game,game.sabotage.type);
+  const point=pointId?points.find(pt=>pt.id===pointId):points.filter(pt=>Math.hypot(pt.x-player.x,pt.y-player.y)<=TASK_RANGE).sort((a,b)=>Math.hypot(a.x-player.x,a.y-player.y)-Math.hypot(b.x-player.x,b.y-player.y))[0];
+  if(!point)throw new Error("Point de réparation introuvable.");
+  if(Math.hypot(point.x-player.x,point.y-player.y)>TASK_RANGE)throw new Error("Va au point de réparation : "+point.label+".");
+  if(game.sabotage.type==="reacteur"){
+    game.sabotage.activePoints??={};
+    game.sabotage.activePoints[point.id]=now()+8000;
+    const allActive=points.every(pt=>(game.sabotage.activePoints[pt.id]||0)>now());
+    event(game,"sabotage-pad",{playerId,pointId:point.id});
+    if(!allActive)return {repaired:false,partial:true,pointId:point.id,message:"Console activée ! Il faut l'autre console en même temps."};
+  }
+  const type=game.sabotage.type;
+  clearSabotage(game,"repaired");
+  event(game,"sabotage-repaired",{playerId,type});
+  return {repaired:true,type};
 }
 // Réunion bloquée sur le chat : discussion (durée choisie par le créateur,
 // 12 s par défaut), puis vote (48 s par défaut, soit 60 s au total comme avant).
 export const MEETING_DISCUSSION_MS=12000, MEETING_TOTAL_MS=60000;
 function startMeeting(game,playerId,kind,bodyId=null){
+  for(const p of game.players){p.inVent=null;p.ventEnteredAt=0;}
+  if(game.sabotage&&!SABOTAGE_DEFS[game.sabotage.type]?.critical)clearSabotage(game,"meeting");
   const startedAt=now();const settings=normalizeRoomSettings(game.settings);
   const discussionMs=settings.discussionSeconds*1000,voteMs=settings.voteSeconds*1000;
   game.meeting={id:randomUUID(),kind,reportedBy:playerId,bodyId,startedAt,discussionEndsAt:startedAt+discussionMs,endsAt:startedAt+discussionMs+voteMs,discussionSeconds:settings.discussionSeconds,voteSeconds:settings.voteSeconds,votes:{},skip:[],messages:[]};
@@ -342,7 +593,10 @@ function startMeeting(game,playerId,kind,bodyId=null){
 }
 export function reportBody(game,playerId,bodyId){
   if(game.status!=="playing"||!alive(game,playerId)||game.meeting)throw new Error("Signalement impossible.");
+  if(alive(game,playerId)?.inVent)throw new Error("Sors du passage secret d'abord.");
   const body=game.bodies.find(b=>b.id===bodyId&&!b.reported);if(!body)throw new Error("Signalement introuvable.");
+  const reporter=alive(game,playerId);
+  if(Number.isFinite(body.x)&&Math.hypot(reporter.x-body.x,reporter.y-body.y)>260)throw new Error("Approche-toi du corps pour le signaler.");
   body.reported=true;body.reportedBy=playerId;return startMeeting(game,playerId,"report",bodyId);
 }
 // Réunion d'urgence : une seule par joueur et par partie, comme le bouton d'alarme.
@@ -350,8 +604,10 @@ export function callEmergencyMeeting(game,playerId){
   if(game.status!=="playing"||!alive(game,playerId))throw new Error("Réunion d'urgence impossible.");
   if(game.meeting)throw new Error("Une réunion est déjà en cours.");
   game.emergencyUsed??={};
-  if(game.emergencyUsed[playerId])throw new Error("Tu as déjà utilisé ta réunion d'urgence dans cette partie.");
-  game.emergencyUsed[playerId]=true;
+  const allowed=normalizeRoomSettings(game.settings).emergencyCount;
+  if((game.emergencyUsed[playerId]||0)>=allowed)throw new Error(allowed===0?"Les réunions d'urgence sont désactivées par le créateur.":"Tu as déjà utilisé ta réunion d'urgence dans cette partie.");
+  if(alive(game,playerId)?.inVent)throw new Error("Sors du passage secret d'abord.");
+  game.emergencyUsed[playerId]=(game.emergencyUsed[playerId]||0)+1;
   return startMeeting(game,playerId,"emergency");
 }
 // Chat de réunion : les vivants parlent entre eux ; les fantômes ont leur
@@ -409,7 +665,7 @@ export function resolveMeeting(game){
     wasEvil:eliminated?game.roles[eliminated.id]?.team==="evil":null,
     tie,skipped:skipped&&!eliminated,totals,votes:detailedVotes
   };
-  game.meeting=null;event(game,"meeting-result",{totals});
+  game.meeting=null;for(const p of game.players)if(game.roles[p.id]?.team==="evil")p.killReadyAt=Math.max(p.killReadyAt||0,now()+8000);event(game,"meeting-result",{totals});
   const alivePlayers=game.players.filter(p=>p.alive);
   const evilAlive=alivePlayers.filter(p=>game.roles[p.id]?.team==="evil").length;
   if(game.status!=="finished"){if(alivePlayers.length===1&&game.roles[alivePlayers[0].id]?.role==="Pélican"){game.status="finished";game.winner="neutral";event(game,"win",{winner:"neutral",role:"Pélican"});}
@@ -431,7 +687,7 @@ const BOT_PROFILES = Object.freeze({
 });
 const dist = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 function botProfile(bot){return BOT_PROFILES[bot.difficulty]??BOT_PROFILES.normal;}
-function otherAlive(game,bot){return game.players.filter(p=>p.alive&&p.id!==bot.id);}
+function otherAlive(game,bot){return game.players.filter(p=>p.alive&&p.id!==bot.id&&!p.inVent);}
 function nearestOf(bot,players){return [...players].sort((a,b)=>dist(bot,a)-dist(bot,b))[0]||null;}
 
 // Chemin sur une grille de 50px (A*) quand la ligne droite est bloquée par un obstacle.
@@ -481,7 +737,7 @@ function findBotPath(start,goal,map=getMap()){
 function moveBotTowards(game,bot,goal,profile,actions,stopDistance=0){
   if(dist(bot,goal)<=stopDistance)return 0;
   const map=gameMap(game);const waypoints=findBotPath(bot,goal,map);
-  let budget=profile.speed,moved=0;
+  let budget=profile.speed*normalizeRoomSettings(game.settings).playerSpeed,moved=0;
   for(let step=0;step<24&&budget>1;step++){
     while(waypoints.length>1&&dist(bot,waypoints[0])<4)waypoints.shift();
     if(!waypoints.length)break;
@@ -496,7 +752,7 @@ function moveBotTowards(game,bot,goal,profile,actions,stopDistance=0){
     if(advance<=0.5)break;
     const candidate={x:bot.x+(target.x-bot.x)/toTarget*advance,y:bot.y+(target.y-bot.y)/toTarget*advance};
     const attempts=[candidate,{x:candidate.x,y:bot.y},{x:bot.x,y:candidate.y}];
-    const chosen=attempts.find(p=>dist(bot,p)>0.5&&!segmentBlocked(bot.x,bot.y,p.x,p.y,map));
+    const chosen=attempts.find(p=>dist(bot,p)>0.5&&!segmentBlocked(bot.x,bot.y,p.x,p.y,map)&&!doorBlocked(game,bot.x,bot.y,p.x,p.y));
     if(!chosen)break;
     const stepDistance=dist(bot,chosen);
     bot.x=Math.round(chosen.x*10)/10;bot.y=Math.round(chosen.y*10)/10;
@@ -1036,7 +1292,9 @@ function botAnnounceVote(game,bot,target,actions){
   }catch{/* réunion terminée par ce vote, ou anti-spam */}
 }
 function botReportIfSeen(game,bot,profile,actions){
-  const body=game.bodies.find(b=>!b.reported&&Number.isFinite(b.x)&&Number.isFinite(b.y)&&dist(bot,b)<=profile.perception);
+  if(bot.inVent)return false;
+  const sight=Math.min(profile.perception,effectiveVisionRadius(game,bot));
+  const body=game.bodies.find(b=>!b.reported&&Number.isFinite(b.x)&&Number.isFinite(b.y)&&dist(bot,b)<=sight&&canSeePoint(game,bot,b.x,b.y));
   if(!body)return false;
   // Un méchant ne signale que rarement, pour brouiller les pistes.
   if(game.roles[bot.id]?.team==="evil"&&Math.random()>=0.12*profile.skill)return false;
@@ -1109,9 +1367,9 @@ function botTryEliminate(game,bot,profile,actions){
   const witnesses=otherAlive(game,bot).filter(p=>p.id!==target.id&&dist(p,target)<210).length;
   // Un méchant expérimenté attend s'il y a trop de témoins, et se couvre avec son pouvoir.
   // Mais sa patience a des limites : après quelques tours, il passe quand même à l'acte.
-  if(game.roles[bot.id]?.team==="evil"&&witnesses>=3&&profile.skill>=0.72){
+  if(game.roles[bot.id]?.team==="evil"&&witnesses>=2&&profile.skill>=0.5){
     bot.botPatience=(bot.botPatience||0)+1;
-    if(bot.botPatience<=3){
+    if(bot.botPatience<=2){
       botTryPower(game,bot,profile,actions,true);
       return false;
     }
@@ -1135,24 +1393,43 @@ function botNearestTask(game,bot){
 }
 function botTryCompleteTask(game,bot,profile,actions){
   const task=botNearestTask(game,bot);
-  if(!task)return false;
-  // Le bot s'approche vraiment du point de tâche avant de la terminer.
-  if(Number.isFinite(task.x)&&dist(bot,task)>90)return false;
-  if(Math.random()>profile.reaction)return false;
+  if(!task){bot.botTask=null;return false;}
+  // Le bot s'approche vraiment du point de tâche, puis prend le temps du mini-jeu.
+  if(Number.isFinite(task.x)&&dist(bot,task)>90){bot.botTask=null;return false;}
+  if(!bot.botTask||bot.botTask.id!==task.id){
+    if(bot.alive&&Math.random()>profile.reaction)return false;
+    bot.botTask={id:task.id,turns:0,lastTurn:-1};
+    actions.push({type:"task-start",botId:bot.id,taskId:task.id});
+    return true;
+  }
+  if(bot.botTask.lastTurn!==game.turn){bot.botTask.lastTurn=game.turn;bot.botTask.turns++;}
+  if(bot.botTask.turns<1)return true; // en plein mini-jeu, il reste sur place
+  bot.botTask=null;
   try{
     completeTask(game,bot.id,task.id);
     actions.push({type:"task",botId:bot.id,taskId:task.id});
     return true;
   }catch{return false;}
 }
+function botRepairPoint(game,bot){
+  if(!game.sabotage)return null;
+  const points=sabotageRepairPoints(game,game.sabotage.type);
+  if(!points.length)return null;
+  if(game.sabotage.type==="reacteur"){
+    const index=game.players.filter(p=>p.isBot&&p.alive&&game.roles[p.id]?.team!=="evil").findIndex(p=>p.id===bot.id);
+    const inactive=points.filter(pt=>(game.sabotage.activePoints?.[pt.id]||0)<=now());
+    if(inactive.length)return inactive[Math.max(0,index)%inactive.length];
+  }
+  return [...points].sort((a,b)=>dist(bot,a)-dist(bot,b))[0];
+}
 function botTryRepair(game,bot,profile,actions){
-  if(!game.sabotage||game.roles[bot.id]?.team==="evil")return false;
-  const point=gameMap(game).sabotagePoints[game.sabotage.type];
-  if(point&&dist(bot,point)>TASK_RANGE)return false;
+  if(!game.sabotage||game.roles[bot.id]?.team==="evil"||game.sabotage.type==="portes")return false;
+  const point=botRepairPoint(game,bot);
+  if(!point||dist(bot,point)>TASK_RANGE)return false;
   if(Math.random()>0.55+profile.skill*0.45)return false;
   try{
-    repairSabotage(game,bot.id);
-    actions.push({type:"repair",botId:bot.id});
+    const result=repairSabotage(game,bot.id,point.id);
+    actions.push({type:result.partial?"repair-pad":"repair",botId:bot.id,pointId:point.id});
     return true;
   }catch{return false;}
 }
@@ -1168,7 +1445,7 @@ function botGhostAct(game,bot,actions){
   const task=botNearestTask(game,bot);
   if(!task)return;
   if(Number.isFinite(task.x)&&dist(bot,task)>60){
-    const d=dist(bot,task),step=Math.min(botProfile(bot).speed*1.4,d);
+    const d=dist(bot,task),step=Math.min(botProfile(bot).speed*1.4*normalizeRoomSettings(game.settings).playerSpeed,d);
     bot.x=Math.round((bot.x+(task.x-bot.x)/d*step)*10)/10;
     bot.y=Math.round((bot.y+(task.y-bot.y)/d*step)*10)/10;
     bot.lastActionAt=now();bot.lastMoveAt=now();
@@ -1176,16 +1453,29 @@ function botGhostAct(game,bot,actions){
     actions.push({type:"ghost-move",botId:bot.id,x:bot.x,y:bot.y});
   }
   if(Number.isFinite(task.x)&&dist(bot,task)<=90){
-    try{completeTask(game,bot.id,task.id);actions.push({type:"ghost-task",botId:bot.id,taskId:task.id});}catch{/* déjà terminée */}
+    if(botTryCompleteTask(game,bot,botProfile(bot),actions)&&task.completed)actions.push({type:"ghost-task",botId:bot.id,taskId:task.id});
   }
 }
 function botAct(game,bot,actions){
   const profile=botProfile(bot),role=game.roles[bot.id];
   if(!bot.alive){botGhostAct(game,bot,actions);return;}
+  if(bot.inVent){
+    // Voyage prudent : un tour dans le passage, puis sortie loin de la scène.
+    try{
+      const dest=bot.botVentDest;
+      if(dest&&dest!==bot.inVent){useVent(game,bot.id,"travel",dest);actions.push({type:"vent-travel",botId:bot.id,ventId:dest});}
+      else{useVent(game,bot.id,"exit");actions.push({type:"vent-exit",botId:bot.id});bot.botVentDest=null;}
+    }catch{bot.inVent=null;bot.botVentDest=null;}
+    return;
+  }
   if(botReportIfSeen(game,bot,profile,actions))return;
   // Réparer un sabotage passe avant les tâches pour les non-méchants.
-  if(game.sabotage&&role?.team!=="evil"){
-    const point=gameMap(game).sabotagePoints[game.sabotage.type];
+  const repairCrew=game.sabotage&&game.sabotage.type!=="portes"
+    ?game.players.filter(p=>p.isBot&&p.alive&&game.roles[p.id]?.team!=="evil")
+      .sort((a,b)=>dist(a,botRepairPoint(game,a)||a)-dist(b,botRepairPoint(game,b)||b)).slice(0,2).map(p=>p.id)
+    :[];
+  if(game.sabotage&&game.sabotage.type!=="portes"&&role?.team!=="evil"&&repairCrew.includes(bot.id)){
+    const point=botRepairPoint(game,bot);
     if(botTryRepair(game,bot,profile,actions))return;
     if(point)moveBotTowards(game,bot,point,profile,actions,60);
     if(botReportIfSeen(game,bot,profile,actions))return;
@@ -1194,22 +1484,36 @@ function botAct(game,bot,actions){
   }
   if(role?.team==="evil"){
     if(botTryEliminate(game,bot,profile,actions)){
-      // Fuir la scène vers un point de tâche lointain pour faire semblant.
+      // Fuite prudente : passage secret si une bouche est proche et peu de témoins, sinon fausse tâche lointaine.
+      const witnesses=otherAlive(game,bot).filter(p=>dist(bot,p)<240).length;
+      const vent=ventPoints(game).filter(v=>dist(bot,v)<=95)[0];
+      if(vent&&witnesses<=1&&Math.random()<0.35+profile.skill*0.5){
+        try{
+          useVent(game,bot.id,"enter");
+          const far=[...vent.links].sort((a,b)=>{
+            const va=ventPoints(game).find(v=>v.id===a),vb=ventPoints(game).find(v=>v.id===b);
+            return dist(bot,vb)-dist(bot,va);
+          })[0];
+          bot.botVentDest=far||null;
+          actions.push({type:"vent-enter",botId:bot.id,ventId:vent.id});
+          return;
+        }catch{/* passage en recharge */}
+      }
       const fake=botFakeTaskPoint(game,bot,true);
       moveBotTowards(game,bot,fake,profile,actions,40);
       return;
     }
     botTryPower(game,bot,profile,actions);
-    if(!game.sabotage&&game.turn>=2&&Math.random()<profile.skill*0.10){
+    if(!game.sabotage&&game.turn>=2&&Math.random()<profile.skill*0.08){
       try{
-        const type=pick(["cantine","electricite"]);
+        const type=pick(["electricite","electricite","portes","communications","reacteur","cantine"]);
         startSabotage(game,bot.id,type);
         actions.push({type:"sabotage",botId:bot.id,sabotageType:type});
       }catch{/* sabotage déjà en cours */}
     }
     const candidates=botKillCandidates(game,bot);
     const nearBody=game.bodies.some(b=>!b.reported&&Number.isFinite(b.x)&&dist(bot,b)<=profile.perception);
-    if(nearBody||(bot.killReadyAt||0)>now()||!candidates.length){
+    if(nearBody||!candidates.length){
       // Faire semblant de faire une tâche (loin du corps si on vient d'en croiser un).
       const fake=botFakeTaskPoint(game,bot,nearBody);
       moveBotTowards(game,bot,fake,profile,actions,40);
@@ -1309,9 +1613,14 @@ export function botTurn(game){
   const actions=[];
   // Expirations : sabotage non réparé = victoire des méchants, réunion terminée = résultat du vote.
   if(game.sabotage&&now()>game.sabotage.endsAt){
-    game.status="finished";game.winner="evil";
-    event(game,"win",{winner:"evil",reason:"sabotage"});
-    actions.push({type:"sabotage-expired"});
+    if(SABOTAGE_DEFS[game.sabotage.type]?.critical){
+      game.status="finished";game.winner="evil";
+      event(game,"win",{winner:"evil",reason:"sabotage"});
+      actions.push({type:"sabotage-expired"});
+    }else{
+      clearSabotage(game,"expired");
+      actions.push({type:"sabotage-ended"});
+    }
   }
   if(game.status==="playing"&&game.meeting&&now()>game.meeting.endsAt){
     resolveMeeting(game);

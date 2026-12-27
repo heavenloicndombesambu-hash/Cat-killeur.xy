@@ -160,7 +160,8 @@ test("multijoueur invité complet sans base : salon, join par code, partie, spec
   assert.ok(hostGame.game.yourRole);
   assert.ok(guestGame.game.yourRole);
   for(const view of [hostGame.game,guestGame.game]){
-    assert.equal(view.players.length,4);
+    assert.equal(view.aliveCount,4);
+    assert.ok(view.players.length>=1&&view.players.length<=4,"vision limitée : seuls les joueurs visibles sont transmis");
     assert.ok(view.players.every(player=>!("role" in player)),"aucun rôle exposé dans la liste des joueurs");
     assert.ok(!JSON.stringify(view).includes('"roles"'),"la table des rôles ne doit jamais fuiter");
   }

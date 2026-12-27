@@ -44,3 +44,12 @@ Jeu de déduction sociale multijoueur original du studio CAT AND COW : client we
 - Aucun secret dans le dépôt.
 - Tests automatisés pour les routes et règles importantes.
 - Test multiclient avant de déclarer le multijoueur opérationnel.
+
+## Mécaniques de déduction et qualité (27/12/2026)
+
+- **Tâches mini-jeux** : `startTask` émet un défi (fils, jauge, code, tri, nettoyage, interrupteurs), `completeTask` vérifie la preuve côté serveur pour les humains ; les bots occupent un tour sur place avant de valider, fantômes compris.
+- **Passages secrets** : `useVent` (entrer/voyager/sortir), réseau relié par carte, réservé aux méchants et à l'Ingénieur, invisible pour les vivants, témoins enregistrés (`ventSightings`) et suspicion des bots.
+- **Sabotages** : `SABOTAGE_DEFS` (électrique, réacteur à deux consoles, portes bloquantes, communications, cantine), points de réparation par carte, recharge après fin, expiration critique = victoire méchante sinon simple fin.
+- **Vision** : `effectiveVisionRadius` + ligne de vue ; `publicGame` ne transmet que les joueurs/corps visibles (réunion, fantômes et spectateurs voient tout), mini-carte limitée à soi-même, tâches et points de sabotage.
+- **Réglages créateur** : vitesse, vision, recharge d'élimination, nombre de tâches, urgences — normalisés serveur, affichés dans le lobby, appliqués au moteur et aux bots.
+- **Qualité client** : fond de carte statique pré-dessiné en cache (`buildMapLayer`), détails de salles déterministes, culling des obstacles hors caméra, interpolation selon le temps réel, particules plafonnées, sons synthétisés et ambiance selon réglages, aucune reconstruction d'écran sur les seules positions.

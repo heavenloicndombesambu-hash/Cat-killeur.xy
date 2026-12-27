@@ -62,7 +62,7 @@ test("pas de flash : les positions seules ne reconstruisent pas l'écran (27/12)
 });
 
 test("vue du haut : caméra douce centrée sur le joueur, déplacement libre", () => {
-  assert.match(app, /gameCamera\.x\+=\(targetCamX-gameCamera\.x\)\*\.18/);
+  assert.match(app, /gameCamera\.x\+=\(targetCamX-gameCamera\.x\)\*Math\.min\(1,lerpAlpha\*1\.6\)/);
   assert.match(app, /const focusX=meVisual/);
   // Vitesse proportionnelle à la poussée du joystick.
   assert.match(app, /joystickVector=len>10\?\[dx,dy,Math\.min\(1,len\/max\)\]:null/);
@@ -121,7 +121,7 @@ test("fantômes actifs côté client : rendu translucide, dock tâches, chat sé
     assert.ok(app.includes(marker), marker + " manquant");
   // Le dock d'un fantôme ne propose que la tâche, jamais signaler/éliminer.
   const dock = app.slice(app.indexOf("function dockHtml"), app.indexOf("function roleRevealHtml"));
-  const ghostDock = dock.slice(dock.indexOf("if(!me.alive)"), dock.indexOf("const dist=o=>"));
+  const ghostDock = dock.slice(dock.indexOf("if(!me.alive)"), dock.indexOf("if(game.yourVent)"));
   assert.ok(ghostDock.includes("data-game-task"));
   assert.doesNotMatch(ghostDock, /data-game-report|data-game-kill|data-game-emergency/);
   assert.match(css, /\.ghost-banner\{/);

@@ -431,7 +431,7 @@ export function composeBotReply(ctx = {}) {
       add(inLobby ? "je suis déjà là, collé au salon 🐾" : "ok, on reste ensemble après la réunion, à deux on est plus en sécurité 🐱", "d'accord, mais si tu me suis partout je vais te soupçonner 😏");
       break;
     case "sabotageInfo":
-      add("un sabotage, c'est les méchants qui cassent un truc : lumière coupée ou cantine, faut aller réparer vite 🔧", "quand ça sonne, cours réparer, sinon les méchants gagnent du temps ⚠️");
+      add("un sabotage, c'est les méchants qui cassent un truc : panne électrique, réacteur, portes verrouillées, communications brouillées ou cantine, faut aller réparer vite 🔧", "quand ça sonne, cours réparer, sinon les méchants gagnent du temps ⚠️");
       break;
     case "emergencyInfo":
       add("le bouton d'urgence lance une réunion tout de suite, une fois par joueur et par partie 🚨 à utiliser quand t'as un gros doute");

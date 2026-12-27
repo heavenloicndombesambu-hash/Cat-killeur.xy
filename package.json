@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server/index.js",
-    "check": "node --check server/index.js && node --check client/app.js && node --check tests/server.test.js && node --check server/game-engine.js && node --check tests/game-engine.test.js && node --check tests/admin.test.js && node --check server/admin-code.js && node --check server/maps.js && node --check tests/maps.test.js && node --check tests/skins.test.js && node --check server/daily-shop.js && node --check tests/daily-shop.test.js && node --check server/bot-brain.js && node --check tests/bot-brain.test.js",
+    "check": "node --check server/index.js && node --check client/app.js && node --check tests/server.test.js && node --check server/game-engine.js && node --check tests/game-engine.test.js && node --check tests/admin.test.js && node --check server/admin-code.js && node --check server/maps.js && node --check tests/maps.test.js && node --check tests/skins.test.js && node --check server/daily-shop.js && node --check tests/daily-shop.test.js && node --check server/bot-brain.js && node --check tests/bot-brain.test.js && node --check tests/gameplay.test.js",
     "test": "node --test"
   },
   "dependencies": {
