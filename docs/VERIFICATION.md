@@ -166,3 +166,10 @@ Décision de Heaven-Loïc : garder les 6 rôles déjà codés (Juge, Médecin, I
 - Client : invité sans compte forcé, réglages réels, classement, invitations, spectateur, animation de marche, marqueurs de tâches/corps/obstacles, navigation mobile complète.
 - Vérifié : `npm run check` OK, `npm test` 43/43, parcours HTTP réel à deux invités + spectateur sans base.
 - Reste : raccorder `DATABASE_URL` sur Render avec le créateur (docs/DATABASE_SETUP.md), tester les chemins base en production, vraie partie à plusieurs humains, sprites finaux.
+
+## 2026-12-27 — Canvas gris-vert, qualité, joystick, plein écran
+- Cause du canvas vide : `gameVisualPlayers` n'était jamais déclaré ; `renderOnlineGame` plantait sur `.clear()` avant de lancer l'animation. Déclarations ajoutées, boucle reprogrammée avant le dessin, polyfill `roundRect`, correction de l'appel `drawCow` des bots.
+- Palette bleu/violet/cyan, salles colorées nommées, obstacles dessinés avec étiquettes, noms en pastilles, couleurs par joueur, tâches/corps marqués, mini-carte, barre de progression, écran de rôle, bannière de réunion.
+- Joystick virtuel tactile (diagonales, validé serveur), boutons contextuels UTILISER/SIGNALER/ÉLIMINER/RÉPARER, flèches et clavier conservés.
+- Plein écran : bouton ⛶ (Fullscreen API), manifest PWA `display:fullscreen`, métas iOS. Limite iOS Safari : le vrai plein écran sans barre d'adresse passe par « Sur l'écran d'accueil ».
+- Vérifié : `npm run check` OK, 47/47 tests, preuve de rendu par contexte canvas enregistreur (1538 fillRect, 54 couleurs), parcours invité local 10 joueurs + déplacement diagonal 200, manifest/icône servis en 200. Reste à vérifier sur iPhone réel après accord de push.

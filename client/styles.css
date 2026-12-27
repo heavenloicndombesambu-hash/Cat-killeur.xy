@@ -208,3 +208,30 @@ button:disabled{opacity:.48;cursor:not-allowed}
 /* Déplacement tactile fiable en portrait : contrôles collés en bas, gros boutons. */
 .live-controls button{touch-action:none;-webkit-user-select:none;-webkit-touch-callout:none}
 @media(max-width:620px) and (orientation:portrait){.live-controls{position:sticky;bottom:8px;z-index:20;justify-content:center;box-shadow:0 8px 24px #0009}.live-controls button{width:56px;height:52px;font-size:20px}.live-controls span{display:none}}
+
+/* Qualité gameplay 2026-12-27 : scène plein écran, joystick, dock, mini-carte. */
+.live-game{background:linear-gradient(145deg,#1a237e,#311b92 55%,#006064);border-color:#5e6fd6}
+.live-stage{background:#1a237e;border-color:#12082e;height:min(64dvh,620px)}
+#game-world{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:fill}
+#game-minimap{position:absolute;right:10px;top:44px;width:132px;height:92px;border:2px solid #80deea88;border-radius:10px;box-shadow:0 6px 18px #0008;pointer-events:none;z-index:5}
+.stage-fullscreen{position:absolute;left:10px;bottom:10px;z-index:6;width:44px;height:44px;border:1px solid #80deea88;border-radius:12px;background:#12082ecc;color:#e0f7fa;font-size:20px}
+#joystick{position:absolute;left:16px;bottom:64px;z-index:6;width:118px;height:118px;border:2px solid #ffffff55;border-radius:50%;background:radial-gradient(circle,#ffffff14,#12082e55);touch-action:none;-webkit-user-select:none;user-select:none}
+#joystick-knob{position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#84ffff,#00acc1);box-shadow:0 4px 14px #0009;transform:translate(-50%,-50%);pointer-events:none}
+.action-dock{position:absolute;right:12px;bottom:14px;z-index:6;display:grid;gap:10px;justify-items:end}
+.dock-btn{display:grid;gap:2px;min-width:118px;padding:14px 16px;border-radius:16px;border:2px solid #ffffff66;color:#fff;font-size:15px;font-weight:950;letter-spacing:.04em;box-shadow:0 6px 0 #0007;touch-action:manipulation}
+.dock-btn small{font-size:10px;font-weight:700;opacity:.9}
+.dock-btn:active{transform:translateY(3px);box-shadow:0 3px 0 #0007}
+.dock-btn.use{background:linear-gradient(145deg,#ffb300,#ff6f00)}
+.dock-btn.report{background:linear-gradient(145deg,#e53935,#b71c1c)}
+.dock-btn.kill{background:linear-gradient(145deg,#8e24aa,#4a148c)}
+.task-bar{display:inline-block;width:110px;height:10px;border-radius:6px;background:#12082e;overflow:hidden;vertical-align:middle}
+.task-bar i{display:block;height:100%;background:linear-gradient(90deg,#00e5ff,#69f0ae);transition:width .4s}
+.meeting-banner{position:absolute;left:50%;top:44px;transform:translateX(-50%);z-index:7;padding:10px 16px;border-radius:14px;background:#b71c1cee;color:#fff;font-weight:950;font-size:13px;box-shadow:0 8px 24px #000a;white-space:nowrap}
+.role-reveal{position:absolute;inset:0;z-index:9;display:grid;place-content:center;justify-items:center;gap:10px;text-align:center;padding:24px;background:radial-gradient(circle at 50% 35%,#4527a0e8,#12082ef5);color:#fff}
+.role-reveal span{letter-spacing:.3em;font-size:11px;color:#80deea;font-weight:900}
+.role-reveal b{font-size:clamp(34px,9vw,58px);text-shadow:0 0 24px #00e5ff}
+.role-reveal p{max-width:420px;line-height:1.5;color:#e8eaf6}
+.game-shell:fullscreen{overflow:auto;background:#12082e;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.game-shell:fullscreen .live-stage{height:calc(100dvh - 210px)}
+@media(max-width:620px) and (orientation:portrait){.live-stage{height:58dvh}#game-minimap{width:96px;height:67px;top:40px}#joystick{width:104px;height:104px;left:10px;bottom:58px}.dock-btn{min-width:104px;padding:12px}.meeting-banner{font-size:11px;top:40px}}
+@media(orientation:landscape) and (max-height:520px){.live-stage{height:calc(100dvh - 150px)}#joystick{width:96px;height:96px;bottom:52px}}
