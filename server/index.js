@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import pg from "pg";
 import { ADMIN_CODE_CELL_REASON, cellMessage, decideAdminCodeClaim, hasAdminCode } from "./admin-code.js";
 import { dailyShopSelection, dailyShopPriceFor } from "./daily-shop.js";
+import { composeBotReply, analyzeBotMessage } from "./bot-brain.js";
 import { createGame, publicGame, normalizeRoomSettings, ROLE_CATALOG, CLASSIC_ROLES, DISCUSSION_OPTIONS, VOTE_OPTIONS, MAP_NAMES, normalizeMapName, mapCatalogSummary, publicMapData, movePlayer, completeTask, eliminatePlayer, useRolePower, startSabotage, repairSabotage, reportBody, callEmergencyMeeting, sendMeetingMessage, vote, botTurn } from "./game-engine.js";
 const scrypt=promisify(scryptCallback);
 const pool=process.env.DATABASE_URL?new pg.Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.NODE_ENV==="production"?{rejectUnauthorized:false}:undefined,max:8,idleTimeoutMillis:30000,connectionTimeoutMillis:10000}):null;
@@ -435,13 +436,47 @@ function publicRoom(room){let settings;try{settings=normalizeRoomSettings(room.s
 const BOT_NAMES=["Moustache","Pistache","Pixel","Biscotte","Nuage","Caramel","Pompom","Réglisse","Chaussette","Moka","Flocon","Praline","Kiwi","Bulle","Choco","Sushi","Pollen","Cookie","Plume"];
 const BOT_SKINS=["dragon-jade","ninja-nocturne","dj-neon","explorateur-jungle","yeti-neiges","sorcier-lucioles","detective-vintage","patissier-nuage","champion-etoiles","botaniste-lunaire"];
 const LOBBY_BOT_READY=["Prêt ! 🐾","Moi je suis prêt !","Prête, on lance quand vous voulez 🎮","Présent ! Qui est le traître cette fois ? 👀","Prêt ! Miaou ! 🐱"];
-const LOBBY_BOT_REPLIES=["Prêt ! 🐾","On lance quand tu veux !","Moi aussi je suis prêt !","Allez, on y va ! 🎮"];
 function addLobbyChatMessage(room,player,text){
  room.chatMessages=room.chatMessages||[];
  const message={id:randomUUID(),playerId:player.id,nickname:player.nickname,isBot:Boolean(player.isBot),text,at:Date.now()};
  room.chatMessages.push(message);
  if(room.chatMessages.length>80)room.chatMessages=room.chatMessages.slice(-80);
  return message;
+}
+
+// Réponse intelligente d'un bot dans le salon (cerveau local bot-brain.js) :
+// le bot cité par pseudo répond toujours, une question au groupe reçoit la
+// réponse d'un bot en rotation, mémoire courte par salon (relances, répétitions).
+function lobbyBotReply(room,player,text){
+ const bots=room.players.filter(item=>item.isBot);
+ if(!bots.length)return null;
+ const analysis=analyzeBotMessage(text,{players:room.players.map(item=>({name:item.nickname})),authorName:player.nickname});
+ const mentioned=bots.filter(bot=>analysis.mentionedNames.some(name=>name.toLocaleLowerCase("fr")===bot.nickname.toLocaleLowerCase("fr")));
+ const social=new Set(["greeting","howAreYou","goodbye","thanks","sorry","compliment","insult","joke","laugh","nameQuestion","ageQuestion","areYouBot","whoCreated","time","date","weather","favorite","generalKnowledge","math","refusePersonal","readyStart","helpRules","tips","roleInfo","rolesList","mapsList","mapInfo","roomsList","shopInfo","settingsInfo","hostInfo","aliveCount","followUp","sabotageInfo","emergencyInfo","ghostInfo","winPrediction"]);
+ if(!mentioned.length&&!analysis.isQuestion&&!social.has(analysis.intent))return null;
+ room.botChatMemory??={lastIntentByBot:{},askedCountByBot:{},cursor:0};
+ const memory=room.botChatMemory;
+ const bot=mentioned[0]||bots[(memory.cursor++)%bots.length];
+ let settings;try{settings=normalizeRoomSettings(room.settings);}catch{settings=normalizeRoomSettings();}
+ const humans=room.players.filter(item=>!item.isBot);
+ const reply=composeBotReply({
+  channel:"lobby",text,authorName:player.nickname,botName:bot.nickname,
+  players:room.players.map(item=>({name:item.nickname,alive:true,isBot:Boolean(item.isBot)})),
+  mapName:room.map,mapRooms:publicMapData(room.map).rooms.map(r=>r.name.charAt(0)+r.name.slice(1).toLocaleLowerCase("fr")),
+  maps:mapCatalogSummary(),
+  lobby:{playerCount:room.players.length,maxPlayers:room.maxPlayers,botCount:bots.length,
+   hostName:room.players.find(item=>item.isHost)?.nickname||null,
+   readyHumans:humans.filter(item=>item.ready).length,totalHumans:humans.length,
+   discussionSeconds:settings.discussionSeconds,voteSeconds:settings.voteSeconds,
+   enabledRoles:settings.enabledRoles,mapName:room.map},
+  memory:{lastIntent:memory.lastIntentByBot[bot.id]||null,askedCount:memory.askedCountByBot[bot.id]||0,
+   usedTexts:(room.chatMessages||[]).filter(m=>m.isBot).map(m=>m.text)},
+  now:Date.now()
+ });
+ if(!reply?.text)return null;
+ memory.askedCountByBot[bot.id]=memory.lastIntentByBot[bot.id]===reply.intent?(memory.askedCountByBot[bot.id]||0)+1:0;
+ memory.lastIntentByBot[bot.id]=reply.intent;
+ return addLobbyChatMessage(room,bot,reply.text);
 }
 function seedLobbyBotChat(room){
  // Les bots du salon disent bonjour / « Prêt ! » dans le chat, marqués BOT côté client.
@@ -499,7 +534,7 @@ const requestedMap=body.map??body.settings?.map;
 if(requestedMap!==undefined){const mapName=normalizeMapName(requestedMap);if(!mapName){sendJson(res,400,{error:"Carte non reconnue."});return true;}room.map=mapName;}
 }catch(error){sendJson(res,400,{error:error.message});return true;}await persistRoom(room);broadcastRoom(room);sendJson(res,200,{room:publicRoom(room)});return true;}
 const lobbyChatMatch=url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/chat$/);
-if(lobbyChatMatch&&req.method==="POST"){const room=rooms.get(lobbyChatMatch[1]);if(!room){sendJson(res,404,{error:"Ce salon n'existe pas."});return true;}const body=await readJson(req);if(authenticateSpectator(room,body)){sendJson(res,403,{error:"Les spectateurs regardent le salon sans parler."});return true;}const player=authenticateRoomPlayer(room,body);if(!player){sendJson(res,403,{error:"Session de joueur invalide. Rejoins de nouveau le salon."});return true;}if(room.status!=="waiting"){sendJson(res,409,{error:"Le chat du salon est fermé pendant la partie : discute en réunion !"});return true;}const text=String(body.text||"").replace(/\s+/g," ").trim().slice(0,160);if(!text){sendJson(res,400,{error:"Écris un message avant d'envoyer."});return true;}const now=Date.now();if(now-(player.lastLobbyChatAt||0)<700){sendJson(res,400,{error:"Doucement, laisse les autres chats parler !"});return true;}player.lastLobbyChatAt=now;const message=addLobbyChatMessage(room,player,text);if(/prêt|pret|lance|partie|go\b/i.test(text)){const bots=room.players.filter(item=>item.isBot);if(bots.length)addLobbyChatMessage(room,bots[(room.chatMessages.length)%bots.length],LOBBY_BOT_REPLIES[room.chatMessages.length%LOBBY_BOT_REPLIES.length]);}await persistRoom(room);broadcastRoom(room);sendJson(res,201,{message,room:publicRoom(room)});return true;}
+if(lobbyChatMatch&&req.method==="POST"){const room=rooms.get(lobbyChatMatch[1]);if(!room){sendJson(res,404,{error:"Ce salon n'existe pas."});return true;}const body=await readJson(req);if(authenticateSpectator(room,body)){sendJson(res,403,{error:"Les spectateurs regardent le salon sans parler."});return true;}const player=authenticateRoomPlayer(room,body);if(!player){sendJson(res,403,{error:"Session de joueur invalide. Rejoins de nouveau le salon."});return true;}if(room.status!=="waiting"){sendJson(res,409,{error:"Le chat du salon est fermé pendant la partie : discute en réunion !"});return true;}const text=String(body.text||"").replace(/\s+/g," ").trim().slice(0,160);if(!text){sendJson(res,400,{error:"Écris un message avant d'envoyer."});return true;}const now=Date.now();if(now-(player.lastLobbyChatAt||0)<700){sendJson(res,400,{error:"Doucement, laisse les autres chats parler !"});return true;}player.lastLobbyChatAt=now;const message=addLobbyChatMessage(room,player,text);lobbyBotReply(room,player,text);await persistRoom(room);broadcastRoom(room);sendJson(res,201,{message,room:publicRoom(room)});return true;}
 const readyMatch=url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/ready$/);
 if(readyMatch&&req.method==="POST"){const room=rooms.get(readyMatch[1]);if(!room){sendJson(res,404,{error:"Ce salon n'existe pas."});return true;}const body=await readJson(req);const player=authenticateRoomPlayer(room,body);if(!player){sendJson(res,403,{error:"Session de joueur invalide. Rejoins de nouveau le salon."});return true;}player.ready=body.ready===true;await persistRoom(room);broadcastRoom(room);sendJson(res,200,{ready:player.ready,room:publicRoom(room)});return true;}
 const kickMatch=url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/kick$/);

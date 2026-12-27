@@ -303,3 +303,27 @@ test("chat de salon réel : bots prêts, message joueur, réponse bot, spectateu
     {playerId:host.playerId,playerToken:"faux",text:"coucou"});
   assert.equal(badSession.status,403);
 });
+
+test("chat de salon intelligent : les bots répondent aux questions sur le jeu",async t=>{
+  const {base}=await startServer(t);
+  const created=await postJson(base,"/api/rooms",
+    {nickname:"HôteCurieux",maxPlayers:6,botCount:3,map:"Station spatiale chat"});
+  assert.equal(created.status,201);
+  const code=created.data.room.code;
+  const host={playerId:created.data.playerId,playerToken:created.data.playerToken};
+  const botName=created.data.room.players.find(p=>p.isBot).nickname;
+  // Question directe à un bot par son pseudo : il répond sur le rôle demandé.
+  const asked=await postJson(base,"/api/rooms/"+code+"/chat",
+    {...host,text:botName+" que fait le detective ?"});
+  assert.equal(asked.status,201);
+  const botReplies=asked.data.room.chatMessages.filter(m=>m.isBot&&m.nickname===botName);
+  assert.ok(botReplies.some(m=>/inspecter/i.test(m.text)),
+    "le bot cité n'a pas expliqué le Détective : "+JSON.stringify(botReplies));
+  // Question au groupe : un bot répond sur la carte du salon.
+  await new Promise(resolve=>setTimeout(resolve,750));
+  const mapAsked=await postJson(base,"/api/rooms/"+code+"/chat",
+    {...host,text:"on est sur quelle carte ?"});
+  assert.equal(mapAsked.status,201);
+  assert.ok(mapAsked.data.room.chatMessages.some(m=>m.isBot&&/Station spatiale chat/.test(m.text)),
+    "aucun bot n'a répondu sur la carte");
+});

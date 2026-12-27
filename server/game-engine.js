@@ -1,6 +1,7 @@
 // Moteur autoritaire de partie CAT KILLEUR. Les décisions importantes sont validées par le serveur.
 import { randomUUID } from "node:crypto";
 import { MAP_CATALOG, MAP_NAMES, getMap, normalizeMapName, publicMapData, mapCatalogSummary } from "./maps.js";
+import { composeBotReply, analyzeBotMessage } from "./bot-brain.js";
 export { MAP_CATALOG, MAP_NAMES, getMap, normalizeMapName, publicMapData, mapCatalogSummary };
 
 export const ROLE_CATALOG = Object.freeze({
@@ -845,7 +846,7 @@ function planBotChat(game){
   for(const [index,bot] of shuffle(ghostBots).slice(0,2).entries()){
     plan.push({botId:bot.id,kind:"ghost",dueAt:meeting.startedAt+3000+index*6000+Math.random()*1500});
   }
-  meeting.botChat={plan,spoken:{},aliveSent:0,ghostSent:0,announcedVotes:0,reacted:[],usedTexts:[]};
+  meeting.botChat={plan,spoken:{},aliveSent:0,ghostSent:0,announcedVotes:0,reacted:[],usedTexts:[],replySent:0,processedMessages:[],memory:{accusations:[],lastIntentByBot:{},askedCountByBot:{},lastMentionedName:null}};
   return meeting.botChat;
 }
 function sendBotChat(game,bot,kind,actions){
@@ -864,29 +865,133 @@ function sendBotChat(game,bot,kind,actions){
     return true;
   }catch{return false;}
 }
-// Réaction immédiate : un bot accusé ou interrogé par son pseudo se défend.
-function botChatReactions(game,actions,budget){
+// ---- Réponses intelligentes aux joueurs (cerveau local bot-brain.js) ----
+// Chaque message humain est analysé : intention, pseudos cités, accusation.
+// Le bot visé répond toujours ; une question au groupe reçoit la réponse d'un
+// bot (rotation) ; une accusation contre un joueur fait réagir un bot.
+// Mémoire de réunion : qui a accusé qui, dernière intention par bot, nombre
+// de fois où on lui a posé la même question. Anti-spam : budget par tour,
+// plafond de réponses, jamais deux fois le même texte.
+function botReplyContext(game,bot,message){
   const meeting=game.meeting,state=meeting.botChat;
-  let sent=0;
-  for(const message of meeting.messages||[]){
-    if(sent>=budget)break;
-    const author=game.players.find(p=>p.id===message.playerId);
-    if(!author||author.isBot)continue;
-    const text=message.text.toLocaleLowerCase("fr");
-    for(const bot of game.players.filter(p=>p.isBot&&p.alive===!message.ghost)){
-      if(sent>=budget)break;
-      const key=message.id+":"+bot.id;
-      if(state.reacted.includes(key))continue;
-      if(!text.includes(bot.nickname.toLocaleLowerCase("fr")))continue;
-      state.reacted.push(key);
-      const accused=/suspect|louche|c'est lui|c'est elle|vote|méchant|traître|coupable|vu près/.test(text);
-      const asked=/où|quoi|tâche|\?/.test(text);
-      if((accused||asked)&&(state.spoken[bot.id]||0)<3&&state.aliveSent<9){
-        if(sendBotChat(game,bot,accused?"defend":"alibi",actions))sent++;
-      }
-    }
+  const role=game.roles[bot.id];
+  const deceptive=botIsDeceptive(game,bot);
+  const body=game.bodies.find(b=>b.id===meeting.bodyId)||game.bodies[game.bodies.length-1];
+  const victim=body?game.players.find(p=>p.id===body.playerId):null;
+  const suspectInfo=botAccuseTarget(game,bot);
+  const scores=suspicionScores(game,bot);
+  const ranked=otherAlive(game,bot).sort((a,b)=>(scores[b.id]||0)-(scores[a.id]||0));
+  const author=game.players.find(p=>p.id===message.playerId);
+  const authorScore=author?(scores[author.id]||0):0;
+  let alibiRoom,alibiTask=null;
+  if(deceptive){const fake=botFakeTaskPoint(game,bot);alibiRoom=fake.room;alibiTask=fake.name;}
+  else{
+    const done=botLastCompletedTask(game,bot);
+    if(done){alibiRoom=done.room;alibiTask=done.name;}
+    else{const next=botNearestTask(game,bot);alibiRoom=next?.room||roomNameAt(game,bot.x,bot.y);alibiTask=null;}
   }
-  return sent;
+  const witness=otherAlive(game,bot).filter(p=>dist(bot,p)<230).sort((a,b)=>dist(bot,a)-dist(bot,b))[0];
+  const ownTasks=game.tasks[bot.id]||[];
+  const killerEvent=!bot.alive?[...game.events].reverse().find(item=>(item.type==="elimination"||item.type==="sheriff-shot"||item.type==="pelican-devour")&&item.targetId===bot.id):null;
+  const map=gameMap(game);
+  return {
+    channel:bot.alive?"meeting":"ghost",
+    text:message.text,authorName:message.nickname,botName:bot.nickname,
+    deceptive,dodo:role?.role==="Dodo",
+    // Un gentil annonce son vrai rôle ou reste vague ; un méchant prétend un rôle gentil.
+    claimRole:deceptive?"Équipier":(role?.team==="good"?role.role:"Équipier"),
+    alibiRoom,alibiTask,witnessName:witness?.nickname||null,
+    tasksDone:ownTasks.filter(t=>t.completed).length,tasksTotal:ownTasks.length,
+    // Sans indice, un gentil n'invente pas de suspect ; un méchant accuse toujours un innocent.
+    suspectName:suspectInfo&&(deceptive||role?.role==="Dodo"||suspectInfo.score>0||(bot.suspicion?.[suspectInfo.target.id]||0)>=6)?suspectInfo.target.nickname:null,
+    suspectLevel:!suspectInfo?0:(bot.suspicion?.[suspectInfo.target.id]||0)>=6?3:suspectInfo.score>=0.8?2:suspectInfo.score>0?1:0,
+    secondSuspectName:ranked.find(p=>p.id!==suspectInfo?.target.id&&(scores[p.id]||0)>0)?.nickname||null,
+    authorSuspectLevel:authorScore>=1.5?2:authorScore>0?1:0,
+    players:game.players.map(p=>({name:p.nickname,alive:p.alive,isBot:!!p.isBot})),
+    victimName:victim?.nickname||null,
+    bodyRoom:body&&Number.isFinite(body.x)?roomNameAt(game,body.x,body.y):null,
+    reporterName:game.players.find(p=>p.id===meeting.reportedBy)?.nickname||null,
+    emergency:meeting.kind==="emergency",
+    mapName:map.name,mapRooms:map.rooms.map(r=>r.name.charAt(0)+r.name.slice(1).toLocaleLowerCase("fr")),
+    maps:mapCatalogSummary(),
+    taskProgress:game.taskProgress,totalTasks:effectiveTotalTasks(game),
+    aliveCount:game.players.filter(p=>p.alive).length,totalPlayers:game.players.length,
+    discussionLeftSec:(meeting.discussionEndsAt-now())/1000,voteOpen:now()>=meeting.discussionEndsAt,
+    killerName:killerEvent?game.players.find(p=>p.id===killerEvent.playerId)?.nickname||null:null,
+    memory:{
+      accusations:state.memory.accusations,
+      lastIntent:state.memory.lastIntentByBot[bot.id]||null,
+      askedCount:state.memory.askedCountByBot[bot.id]||0,
+      usedTexts:state.usedTexts
+    },
+    now:now()
+  };
+}
+function sendBotReply(game,bot,message,actions){
+  const state=game.meeting.botChat;
+  const reply=composeBotReply(botReplyContext(game,bot,message));
+  if(!reply?.text)return false;
+  try{
+    const sent=sendMeetingMessage(game,bot.id,styleBotText(bot,reply.text));
+    state.usedTexts.push(sent.text);
+    state.spoken[bot.id]=(state.spoken[bot.id]||0)+1;
+    state.replySent++;
+    if(bot.alive)state.aliveSent++;else state.ghostSent++;
+    const key=bot.id+":"+reply.intent;
+    state.memory.askedCountByBot[bot.id]=state.memory.lastIntentByBot[bot.id]===reply.intent?(state.memory.askedCountByBot[bot.id]||0)+1:0;
+    state.memory.lastIntentByBot[bot.id]=reply.intent;
+    actions.push({type:"chat",botId:bot.id,text:sent.text,ghost:sent.ghost,intent:reply.intent});
+    return true;
+  }catch{return false;}
+}
+const SOCIAL_INTENTS=new Set(["greeting","howAreYou","goodbye","thanks","sorry","compliment","insult","joke","laugh","nameQuestion","ageQuestion","areYouBot","whoCreated","time","date","weather","favorite","generalKnowledge","math","refusePersonal","trustAuthor","followMe","plea","voteForMe","shortAnswer","followUp"]);
+function botChatReactions(game,actions,budgets){
+  const meeting=game.meeting,state=meeting.botChat;
+  state.memory??={accusations:[],lastIntentByBot:{},askedCountByBot:{},lastMentionedName:null};
+  state.processedMessages??=[];state.replySent??=0;
+  const used={alive:0,ghost:0};
+  for(const message of meeting.messages||[]){
+    const author=game.players.find(p=>p.id===message.playerId);
+    if(!author||author.isBot||state.processedMessages.includes(message.id))continue;
+    const channelBots=game.players.filter(p=>p.isBot&&p.alive===!message.ghost);
+    if(!channelBots.length){state.processedMessages.push(message.id);continue;}
+    const analysis=analyzeBotMessage(message.text,{players:game.players.map(p=>({name:p.nickname})),authorName:author.nickname});
+    // Mémoire : accusations et dernier pseudo cité, pour les relances.
+    if(analysis.accusedName&&!state.memory.accusations.some(a=>a.messageId===message.id)){
+      state.memory.accusations.push({from:author.nickname,to:analysis.accusedName,messageId:message.id});
+    }
+    if(analysis.mentionedNames.length)state.memory.lastMentionedName=analysis.mentionedNames[analysis.mentionedNames.length-1];
+    const budgetKey=message.ghost?"ghost":"alive";
+    const budgetLeft=budgets[budgetKey]-used[budgetKey];
+    if(budgetLeft<=0)continue; // message gardé pour le tour suivant
+    if(state.replySent>=16){state.processedMessages.push(message.id);continue;}
+    // Qui répond ? Les bots cités par pseudo d'abord, sinon le bot accusé,
+    // sinon un bot du canal en rotation pour les questions au groupe.
+    let responders=channelBots.filter(bot=>analysis.mentionedNames.some(name=>name.toLocaleLowerCase("fr")===bot.nickname.toLocaleLowerCase("fr")));
+    const direct=responders.length>0;
+    if(!responders.length&&analysis.accusedName){
+      const accusedBot=channelBots.find(bot=>bot.nickname.toLocaleLowerCase("fr")===analysis.accusedName.toLocaleLowerCase("fr"));
+      if(accusedBot)responders=[accusedBot];
+    }
+    const wantsReply=direct||analysis.isQuestion||SOCIAL_INTENTS.has(analysis.intent)||analysis.intent==="accuseOther";
+    if(!responders.length&&wantsReply){
+      const sorted=[...channelBots].sort((a,b)=>(state.spoken[a.id]||0)-(state.spoken[b.id]||0));
+      responders=[sorted[0]];
+    }
+    if(!responders.length){state.processedMessages.push(message.id);continue;}
+    // Une accusation contre un humain ne fait réagir un bot que parfois,
+    // pour ne pas noyer la discussion ; une question directe, toujours.
+    if(!direct&&analysis.intent==="accuseOther"&&!channelBots.some(bot=>bot.nickname===analysis.accusedName)&&Math.random()<0.35){
+      state.processedMessages.push(message.id);continue;
+    }
+    let answered=false;
+    for(const bot of responders.slice(0,2)){
+      if(used[budgetKey]>=budgets[budgetKey])break;
+      if(sendBotReply(game,bot,message,actions)){used[budgetKey]++;answered=true;}
+    }
+    if(answered||direct)state.processedMessages.push(message.id);
+  }
+  return used;
 }
 function botChatTurn(game,actions){
   const meeting=game.meeting;
@@ -896,7 +1001,8 @@ function botChatTurn(game,actions){
   // Rythme humain : au plus 2 messages de vivants et 1 de fantôme par tour
   // (le tour des bots dure environ 2,5 s), jamais tout le monde d'un coup.
   let aliveBudget=2,ghostBudget=1;
-  aliveBudget-=botChatReactions(game,actions,aliveBudget);
+  const reactionUsed=botChatReactions(game,actions,{alive:aliveBudget,ghost:ghostBudget});
+  aliveBudget-=reactionUsed.alive;ghostBudget-=reactionUsed.ghost;
   const due=state.plan.filter(entry=>entry.dueAt<=now()).sort((a,b)=>a.dueAt-b.dueAt);
   for(const entry of due){
     const bot=game.players.find(p=>p.id===entry.botId);
