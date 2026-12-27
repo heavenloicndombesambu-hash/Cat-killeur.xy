@@ -233,7 +233,7 @@ test("déplacement client : un seul gestionnaire tactile, envois sérialisés, c
   const css=await readFile(new URL("../client/styles.css",import.meta.url),"utf8");
   // Régression 27/12 : deux handlers pointerdown envoyaient chaque déplacement
   // en double et le serveur refusait la moitié (« trop rapide »).
-  assert.equal((app.match(/closest\("\[data-game-move\]"\)/g)||[]).length,1);
+  assert.equal((app.match(/closest\("\.arrow-pad \[data-game-move\]"\)/g)||[]).length,1);
   assert.match(app,/gameMoveInFlight/);
   assert.match(app,/Clavier en partie en ligne/);
   assert.match(css,/\.live-controls button\{touch-action:none/);

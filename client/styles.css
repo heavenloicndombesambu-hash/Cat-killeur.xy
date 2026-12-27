@@ -439,7 +439,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .role-toggle:has(input:disabled){cursor:default;opacity:.85}
 @media (max-width:560px){.role-toggle{flex:1 1 42%;justify-content:flex-start}}
 /* Réunion : bloqué sur le chat, carte et contrôles neutralisés */
-.live-game.meeting-locked #joystick,.live-game.meeting-locked .live-controls,.live-game.meeting-locked .action-dock{display:none!important}
+.live-game.meeting-locked #joystick,.live-game.meeting-locked .arrow-pad,.live-game.meeting-locked .live-controls,.live-game.meeting-locked .action-dock{display:none!important}
 .live-game.meeting-locked .live-stage{filter:saturate(.55) brightness(.8)}
 
 /* Chat visible immédiatement (27/12) : la réunion est un panneau plein écran
@@ -584,7 +584,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
  .sabotage-banner,.live-stage.sabotage-alarm{animation:none}
  .task-modal,.task-card,.vent-panel{animation:none}
 }
-.live-stage:has(.vent-panel) #joystick{display:none}
+.live-stage:has(.vent-panel) #joystick,.live-stage:has(.vent-panel) .arrow-pad{display:none}
 
 .admin-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:14px 0}
 .admin-stats>div{background:#ffffff14;border:1px solid #ffffff22;border-radius:14px;padding:12px;text-align:center}
@@ -691,3 +691,32 @@ body.ck-in-game .sabotage-banner{top:calc(env(safe-area-inset-top,0px) + 66px)}
  body.ck-in-game .live-actions{transition:none}
 }
 body.ck-in-game .toast{z-index:90;bottom:calc(env(safe-area-inset-bottom,0px) + 170px)}
+
+/* Choix des contrôles : joystick ou flèches (paramètres + tiroir en partie). */
+.control-choice{display:flex;gap:8px;flex-wrap:wrap}
+.control-choice button{flex:1;min-width:118px;padding:12px 10px;border-radius:14px;border:2px solid #ffffff33;
+ background:linear-gradient(145deg,#2a1a5e,#170b3d);color:#cfc4ff;font-size:15px;font-weight:900;cursor:pointer;
+ touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.control-choice button.selected{border-color:#00e5ff;color:#fff;background:linear-gradient(145deg,#006064,#311b92);
+ box-shadow:0 0 0 2px #00e5ff55,0 6px 16px #0009}
+.control-choice button:active{transform:translateY(2px)}
+/* 4 grosses flèches tactiles à gauche, en croix, zones sûres iPhone. */
+.arrow-pad{position:absolute;left:calc(env(safe-area-inset-left,0px) + 14px);
+ bottom:calc(env(safe-area-inset-bottom,0px) + 16px);z-index:6;display:grid;
+ grid-template-columns:repeat(3,58px);grid-template-rows:repeat(3,58px);gap:4px;
+ touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.arrow-btn{width:58px;height:58px;border-radius:18px;border:2px solid #ffffff55;
+ background:radial-gradient(circle at 35% 30%,#3949abcc,#12082e99);color:#fff;font-size:24px;line-height:1;
+ box-shadow:0 6px 16px #0009,inset 0 2px 5px #ffffff44;touch-action:none;-webkit-user-select:none;user-select:none}
+.arrow-btn.active{background:radial-gradient(circle at 35% 30%,#84ffff,#00acc1);transform:scale(.94)}
+.arrow-up{grid-column:2;grid-row:1}.arrow-left{grid-column:1;grid-row:2}
+.arrow-down{grid-column:2;grid-row:3}.arrow-right{grid-column:3;grid-row:2}
+@media(max-width:620px) and (orientation:portrait){
+ .arrow-pad{grid-template-columns:repeat(3,54px);grid-template-rows:repeat(3,54px)}
+ .arrow-btn{width:54px;height:54px;font-size:22px}
+ .setting-row .control-choice{flex:1}
+}
+@media(orientation:landscape) and (max-height:520px){
+ .arrow-pad{grid-template-columns:repeat(3,48px);grid-template-rows:repeat(3,48px)}
+ .arrow-btn{width:48px;height:48px;font-size:20px;border-radius:14px}
+}
