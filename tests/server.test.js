@@ -238,3 +238,29 @@ test("déplacement client : un seul gestionnaire tactile, envois sérialisés, c
   assert.match(css,/\.live-controls button\{touch-action:none/);
   assert.match(css,/orientation:portrait\)\{\.live-controls\{position:sticky/);
 });
+
+test("réglages du salon : seul le créateur modifie durées et rôles",async t=>{
+  const {base}=await startServer(t);
+  const created=await postJson(base,"/api/rooms",{nickname:"Createur",maxPlayers:10,botCount:5,botDifficulty:"normal",map:"École abandonnée",visibility:"private"});
+  assert.equal(created.status,201);
+  const code=created.data.room.code;
+  assert.equal(created.data.room.settings.discussionSeconds,12);
+  assert.equal(created.data.room.settings.enabledRoles.length,22);
+  const joined=await postJson(base,"/api/rooms/"+code+"/join",{nickname:"Invite"});
+  assert.equal(joined.status,200);
+  assert.equal(joined.data.room.settings.voteSeconds,48);
+  // Un invité ne peut pas toucher aux réglages.
+  const refused=await postJson(base,"/api/rooms/"+code+"/settings",{playerId:joined.data.playerId,playerToken:joined.data.playerToken,settings:{discussionSeconds:60}});
+  assert.equal(refused.status,403);
+  // Le créateur oui, et tout le monde voit les nouveaux réglages.
+  const host={playerId:created.data.playerId,playerToken:created.data.playerToken};
+  const updated=await postJson(base,"/api/rooms/"+code+"/settings",{...host,settings:{discussionSeconds:30,voteSeconds:90,enabledRoles:["Équipier","Ninja","Dodo"]}});
+  assert.equal(updated.status,200);
+  assert.equal(updated.data.room.settings.discussionSeconds,30);
+  assert.deepEqual(updated.data.room.settings.enabledRoles,["Équipier","Ninja","Dodo"]);
+  const seen=await (await fetch(base+"/api/rooms/"+code)).json();
+  assert.equal(seen.room.settings.voteSeconds,90);
+  // Garde-fou : aucun rôle Méchant = refus clair.
+  const invalid=await postJson(base,"/api/rooms/"+code+"/settings",{...host,settings:{enabledRoles:["Équipier"]}});
+  assert.equal(invalid.status,400);assert.match(invalid.data.error,/Méchant/);
+});

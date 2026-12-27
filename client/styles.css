@@ -300,6 +300,7 @@ button:active:not(:disabled){transform:scale(.96)}
 .chat-message b{color:#80deea}
 .chat-message.mine{background:#00695c}
 .chat-message.mine b{color:#a7ffeb}
+.chat-bot-tag{display:inline-block;padding:1px 6px;border-radius:999px;background:#4527a0;color:#b39ddb;font-size:9px;font-weight:800;letter-spacing:.08em;vertical-align:2px}
 .quick-chat{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
 .quick-chat button{padding:9px 12px;border:1px solid #7e57c2;border-radius:999px;background:#311b92;color:#ede7f6;font-size:12px;font-weight:700}
 .chat-form{display:flex;gap:8px;margin-top:10px}
@@ -425,3 +426,18 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .ghost-note{border:1px dashed #4fc3f7;background:#0d2642aa;color:#b3e5fc}
 @media(max-width:620px){.intro-art{min-height:230px}#intro-stage{min-height:230px}.intro-bubble-cat{left:6%}.intro-bubble-cow{right:6%}.ghost-banner{top:38px;font-size:10.5px}}
 @media(prefers-reduced-motion:reduce){.intro-bubble,.intro-logo.landed,.ghost-banner{animation:none}.intro-logo{transform:translate(-50%,0) rotate(-2deg)}}
+
+/* Réglages du salon : durées de réunion et rôles du créateur */
+.room-settings{margin:18px 0;padding:16px;border:1px solid rgba(96,220,255,.35);border-radius:18px;background:rgba(10,18,44,.55)}
+.room-settings h3{margin:0 0 10px;letter-spacing:.08em}
+.role-group{margin-top:14px}
+.role-group h4{margin:0 0 8px;font-size:14px;letter-spacing:.06em}
+.role-toggles{display:flex;flex-wrap:wrap;gap:8px}
+.role-toggle{display:inline-flex;align-items:center;gap:7px;padding:9px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:#cfd8ff;font-size:14px;cursor:pointer;min-height:40px}
+.role-toggle.on{background:rgba(53,224,200,.18);border-color:#35e0c8;color:#fff}
+.role-toggle input{width:18px;height:18px;accent-color:#35e0c8}
+.role-toggle:has(input:disabled){cursor:default;opacity:.85}
+@media (max-width:560px){.role-toggle{flex:1 1 42%;justify-content:flex-start}}
+/* Réunion : bloqué sur le chat, carte et contrôles neutralisés */
+.live-game.meeting-locked #joystick,.live-game.meeting-locked .live-controls,.live-game.meeting-locked .action-dock{display:none!important}
+.live-game.meeting-locked .live-stage{filter:saturate(.55) brightness(.8)}

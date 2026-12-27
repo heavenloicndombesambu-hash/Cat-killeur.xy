@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {createGame,publicGame,movePlayer,completeTask,eliminatePlayer,useRolePower,startSabotage,repairSabotage,reportBody,callEmergencyMeeting,sendMeetingMessage,vote,resolveMeeting,botTurn,MAP_OBSTACLES} from "../server/game-engine.js";
+import {createGame,publicGame,movePlayer,completeTask,eliminatePlayer,useRolePower,startSabotage,repairSabotage,reportBody,callEmergencyMeeting,sendMeetingMessage,vote,resolveMeeting,botTurn,MAP_OBSTACLES,normalizeRoomSettings,ALL_ROLES,CLASSIC_ROLES} from "../server/game-engine.js";
 function room(){return{code:"ABC234",map:"École abandonnée",players:Array.from({length:6},(_,i)=>({id:"p"+i,nickname:"Joueur"+i,isBot:i>=4,ready:true,difficulty:"normal"}))};}
 test("création de partie attribue un rôle secret et des tâches",()=>{
  const game=createGame(room());
@@ -538,4 +538,119 @@ test("les skins équipés suivent le joueur jusqu'à la partie",()=>{
  // Sans équipement : valeurs nulles propres, pas d'erreur.
  const other=view.players.find(p=>p.id==="p1");
  assert.deepEqual(other.cosmetics,{skinId:null,petId:null,accessoryId:null,decorationId:null});
+});
+
+// ---- Les bots parlent pendant les réunions ----
+function room10(){
+  const names=["Moustache","Pistache","Pixel","Biscotte","Nuage","Caramel","Pompom","Réglisse","Chaussette"];
+  return {code:"ABC234",map:"École abandonnée",players:[
+    {id:"h",nickname:"Heaven",isBot:false,ready:true},
+    ...names.map((nickname,i)=>({id:"b"+i,nickname,isBot:true,ready:true,difficulty:"normal"}))
+  ]};
+}
+// Avance l'horloge de la réunion d'un tour de bots (environ 2,5 s).
+function advanceMeeting(game,ms=2500){
+  if(!game.meeting)return;
+  game.meeting.startedAt-=ms;game.meeting.discussionEndsAt-=ms;game.meeting.endsAt-=ms;
+  if(game.meeting.botChat)for(const entry of game.meeting.botChat.plan)entry.dueAt-=ms;
+}
+function meetingWithBody(){
+  const game=createGame(room10());
+  for(const p of game.players)game.roles[p.id]={role:"Équipier",team:"good"};
+  const evil=game.players.find(p=>p.nickname==="Nuage");
+  game.roles[evil.id]={role:"Tueur classique",team:"evil"};
+  const victim=game.players.find(p=>p.nickname==="Moustache");
+  victim.alive=false;victim.x=330;victim.y=300;
+  evil.x=345;evil.y=300; // le méchant est resté près du corps : indice public
+  game.bodies.push({id:"body-chat",playerId:victim.id,reported:false,x:330,y:300,createdAt:Date.now()});
+  const reporter=game.players.find(p=>p.nickname==="Pistache");
+  reportBody(game,reporter.id,"body-chat");
+  return {game,evil,victim,reporter};
+}
+test("bots qui parlent : discussion étalée, variée, sans spam",()=>{
+  const {game,reporter}=meetingWithBody();
+  const perTick=[];
+  for(let tick=0;tick<7&&game.meeting;tick++){
+    const before=game.meeting.messages.length;
+    botTurn(game);
+    perTick.push(game.meeting?game.meeting.messages.length-before:0);
+    advanceMeeting(game);
+  }
+  const messages=game.meeting?game.meeting.messages:[];
+  const botMessages=messages.filter(m=>m.isBot&&!m.ghost);
+  assert.ok(botMessages.length>=4,"les bots doivent parler, reçu "+botMessages.length);
+  assert.ok(new Set(botMessages.map(m=>m.playerId)).size>=3,"plusieurs bots différents parlent");
+  assert.ok(perTick.every(count=>count<=3),"jamais tout le monde d'un coup : "+perTick.join(","));
+  assert.equal(new Set(botMessages.map(m=>m.text)).size,botMessages.length,"pas de message répété");
+  assert.ok(botMessages.some(m=>m.playerId===reporter.id),"le bot qui signale parle en premier");
+  // Le plan de parole des bots ne fuit jamais vers les joueurs.
+  const view=publicGame(game,"h");
+  assert.equal(JSON.stringify(view.meeting).includes("botChat"),false);
+  assert.ok(view.meeting.messages.every(m=>typeof m.isBot==="boolean"));
+});
+test("bot méchant : il ment, accuse un innocent et ne se révèle pas",()=>{
+  const {game,evil}=meetingWithBody();
+  botTurn(game); // crée le plan de discussion
+  game.meeting.botChat.plan=[{botId:evil.id,kind:"accuse",dueAt:Date.now()-1}];
+  const before=game.meeting.messages.length;
+  botTurn(game);
+  const said=game.meeting.messages.slice(before).find(m=>m.playerId===evil.id);
+  assert.ok(said,"le méchant doit prendre la parole");
+  const innocents=game.players.filter(p=>p.alive&&p.id!==evil.id).map(p=>p.nickname);
+  assert.ok(innocents.some(name=>said.text.includes(name)),"il accuse un innocent : "+said.text);
+  assert.doesNotMatch(said.text,/je suis (le|un) (méchant|tueur|traître)/i);
+  // Faux alibi : il prétend être dans une salle avec une tâche.
+  for(const m of game.meeting.messages)if(m.playerId===evil.id)m.at-=2000; // tour suivant
+  game.meeting.botChat.plan=[{botId:evil.id,kind:"alibi",dueAt:Date.now()-1}];
+  const before2=game.meeting.messages.length;
+  botTurn(game);
+  const alibi=game.meeting.messages.slice(before2).find(m=>m.playerId===evil.id);
+  assert.ok(alibi&&/Bibliothèque|Couloir|Cantine|Cour|Salle|Réserve/.test(alibi.text),"faux alibi crédible : "+(alibi&&alibi.text));
+});
+test("bot accusé par un joueur : il se défend dans le chat",()=>{
+  const {game}=meetingWithBody();
+  const biscotte=game.players.find(p=>p.nickname==="Biscotte");
+  sendMeetingMessage(game,"h","Biscotte est suspect, je l'ai vu près du corps");
+  botTurn(game);
+  const defense=game.meeting.messages.find(m=>m.playerId===biscotte.id);
+  assert.ok(defense,"Biscotte doit répondre à l'accusation");
+  assert.ok(defense.text.length>3);
+});
+test("bot fantôme : il parle dans le canal des morts, invisible pour les vivants",()=>{
+  const {game,victim}=meetingWithBody();
+  botTurn(game);
+  game.meeting.botChat.plan=[{botId:victim.id,kind:"ghost",dueAt:Date.now()-1}];
+  botTurn(game);
+  const ghostMessages=game.meeting.messages.filter(m=>m.ghost);
+  assert.ok(ghostMessages.some(m=>m.playerId===victim.id),"le fantôme bot parle");
+  const livingView=publicGame(game,"h");
+  assert.equal(livingView.meeting.messages.some(m=>m.ghost),false);
+  const ghostView=publicGame(game,victim.id);
+  assert.ok(ghostView.meeting.messages.some(m=>m.ghost&&m.playerId===victim.id));
+});
+
+test("réglages du créateur : durées et rôles désactivés jamais attribués",()=>{
+  assert.equal(ALL_ROLES.length,22);assert.equal(CLASSIC_ROLES.length,16);
+  assert.throws(()=>normalizeRoomSettings({enabledRoles:["Équipier","Détective"]}),/au moins un rôle Méchant/);
+  const forced=normalizeRoomSettings({enabledRoles:["Ninja"]});
+  assert.ok(forced.enabledRoles.includes("Équipier"));
+  const r=room();r.settings={discussionSeconds:30,voteSeconds:90,enabledRoles:["Équipier","Ninja"]};
+  for(let i=0;i<12;i++){const g=createGame(r);for(const pl of g.players)assert.ok(["Équipier","Ninja"].includes(g.roles[pl.id].role),g.roles[pl.id].role);}
+  const game=createGame(r);
+  const reporter=game.players.find(pl=>pl.alive);
+  const meeting=callEmergencyMeeting(game,reporter.id);
+  assert.equal(meeting.discussionEndsAt-meeting.startedAt,30000);
+  assert.equal(meeting.endsAt-meeting.discussionEndsAt,90000);
+  // Bloqué sur le chat : ni déplacement, ni tâche, ni pouvoir, ni sabotage.
+  assert.throws(()=>movePlayer(game,reporter.id,reporter.x+10,reporter.y),/bloqué sur le chat/);
+  const good=game.players.find(pl=>game.roles[pl.id].team==="good");
+  assert.throws(()=>completeTask(game,good.id,game.tasks[good.id][0].id),/Réunion en cours/);
+  assert.throws(()=>vote(game,reporter.id,"skip"),/Discussion en cours/);
+  assert.ok(sendMeetingMessage(game,reporter.id,"on discute d'abord"));
+});
+test("durées par défaut inchangées sans réglage du créateur",()=>{
+  const game=createGame(room());
+  const meeting=callEmergencyMeeting(game,game.players[0].id);
+  assert.equal(meeting.discussionEndsAt-meeting.startedAt,12000);
+  assert.equal(meeting.endsAt-meeting.startedAt,60000);
 });

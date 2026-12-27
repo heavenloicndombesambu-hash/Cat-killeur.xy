@@ -6,6 +6,21 @@ export const ROLE_CATALOG = Object.freeze({
   evil:["Tueur classique","Métamorphe","Ninja","Sniper","Hologramme","Faussaire"],
   neutral:["Dodo","Pélican","Mentaliste","Death Note","Voleur"]
 });
+export const ALL_ROLES=Object.freeze([...ROLE_CATALOG.good,...ROLE_CATALOG.evil,...ROLE_CATALOG.neutral]);
+export const CLASSIC_ROLES=Object.freeze(["Équipier","Détective","Shérif","Protecteur","Inspecteur","Journaliste","Infirmier","Tueur classique","Métamorphe","Ninja","Faussaire","Hologramme","Pélican","Mentaliste","Death Note","Voleur"]);
+export const DISCUSSION_OPTIONS=Object.freeze([0,12,15,30,45,60]);
+export const VOTE_OPTIONS=Object.freeze([30,48,60,90]);
+export const DEFAULT_ROOM_SETTINGS=Object.freeze({discussionSeconds:12,voteSeconds:48,enabledRoles:ALL_ROLES});
+export function normalizeRoomSettings(input={}){
+  const src=input&&typeof input==="object"?input:{};
+  const discussionSeconds=DISCUSSION_OPTIONS.includes(Number(src.discussionSeconds))?Number(src.discussionSeconds):DEFAULT_ROOM_SETTINGS.discussionSeconds;
+  const voteSeconds=VOTE_OPTIONS.includes(Number(src.voteSeconds))?Number(src.voteSeconds):DEFAULT_ROOM_SETTINGS.voteSeconds;
+  let enabledRoles=Array.isArray(src.enabledRoles)?[...new Set(src.enabledRoles.filter(r=>ALL_ROLES.includes(r)))]:[...ALL_ROLES];
+  if(!enabledRoles.includes("Équipier"))enabledRoles=["Équipier",...enabledRoles];
+  if(!enabledRoles.some(r=>ROLE_CATALOG.evil.includes(r)))throw new Error("Il faut au moins un rôle Méchant activé pour jouer.");
+  if(!enabledRoles.some(r=>ROLE_CATALOG.good.includes(r)))throw new Error("Il faut au moins un rôle Gentil activé pour jouer.");
+  return {discussionSeconds,voteSeconds,enabledRoles};
+}
 // Chaque tâche a un point précis sur la carte (dans une pièce cohérente, hors obstacle) :
 // il faut s'en approcher pour la terminer.
 const TASKS = Object.freeze([
@@ -85,31 +100,30 @@ const shuffle = values => [...values].sort(()=>Math.random()-.5);
 export function createGame(room) {
   if (!room || room.players.length < 4) throw new Error("Il faut au moins 4 joueurs pour commencer.");
   if (room.players.some(p=>!p.ready && !p.isBot)) throw new Error("Tous les joueurs humains doivent être prêts.");
+  const settings=normalizeRoomSettings(room.settings);
   const humans=room.players.filter(p=>!p.isBot);
   const playerCount=room.players.length;
   const evilCount=EVIL_BY_COUNT.find(([limit])=>playerCount<=limit)?.[1]??4;
-  const neutralCount=playerCount>=8?Math.min(1,Math.floor((playerCount-6)/5)):0;
+  const neutralPool=ROLE_CATALOG.neutral.filter(r=>settings.enabledRoles.includes(r)&&(r!=="Mentaliste"||humans.length>5));
+  const neutralCount=neutralPool.length&&playerCount>=8?Math.min(1,Math.floor((playerCount-6)/5)):0;
   const shuffled=shuffle(room.players);
   const evil=shuffled.slice(0,evilCount);
   const neutral=shuffled.slice(evilCount,evilCount+neutralCount);
   const good=shuffled.slice(evilCount+neutralCount);
   const roleFor=(player,team)=> {
-    if(team==="evil") return pick(ROLE_CATALOG.evil);
-    if(team==="neutral") return pick(ROLE_CATALOG.neutral);
-    return pick(ROLE_CATALOG.good);
+    if(team==="evil") return pick(ROLE_CATALOG.evil.filter(r=>settings.enabledRoles.includes(r)));
+    if(team==="neutral") return pick(neutralPool);
+    return pick(ROLE_CATALOG.good.filter(r=>settings.enabledRoles.includes(r)));
   };
   const roles={};
   for(const p of evil)roles[p.id]={role:roleFor(p,"evil"),team:"evil"};
   for(const p of neutral)roles[p.id]={role:roleFor(p,"neutral"),team:"neutral"};
   for(const p of good)roles[p.id]={role:roleFor(p,"good"),team:"good"};
-  // Les rôles à conditions sont attribués seulement si leurs conditions sont remplies.
-  const realHumans=humans.length;
-  for(const p of room.players){if(roles[p.id].role==="Mentaliste"&&realHumans<=5)roles[p.id]={role:"Équipier",team:"good"};}
   const taskCount=6;
   const assignments={};
   for(const p of good){assignments[p.id]=shuffle(TASKS).slice(0,taskCount).map(t=>({...t,completed:false}));}
   return {
-    id:randomUUID(),roomCode:room.code,map:room.map,status:"playing",startedAt:now(),
+    id:randomUUID(),roomCode:room.code,map:room.map,status:"playing",startedAt:now(),settings,
     players:room.players.map((p,index)=>({id:p.id,nickname:p.nickname,accountId:p.accountId||null,cosmetics:p.cosmetics||{skinId:null,petId:null,accessoryId:null,decorationId:null},isBot:!!p.isBot,difficulty:p.difficulty||"normal",alive:true,lives:2,...safeSpawn(index),lastActionAt:now()})),
     roles, tasks:assignments, taskProgress:0, totalTasks:good.length*taskCount,
     bodies:[], holograms:[], articles:[], judgePowerUsed:{}, emergencyUsed:{}, meeting:null, lastMeetingResult:null, sabotage:null, events:[], winner:null, turn:0
@@ -121,7 +135,7 @@ export function publicGame(game,viewerId) {
   // Fantômes actifs : un mort n'est visible que par les morts, les spectateurs et lui-même.
   const viewerSeesGhosts=!viewer||!viewer.alive;
   return {
-    id:game.id,roomCode:game.roomCode,map:game.map,status:game.status,
+    id:game.id,roomCode:game.roomCode,map:game.map,status:game.status,settings:normalizeRoomSettings(game.settings),
     players:game.players.filter(p=>(p.id===viewerId||!(p.invisibleUntil>now()))&&(p.alive||viewerSeesGhosts)).map(p=>({id:p.id,nickname:p.disguiseUntil>now()&&p.disguiseName?p.disguiseName:p.nickname,isBot:p.isBot,alive:p.alive,ghost:!p.alive,x:p.x,y:p.y,disguised:!!(p.disguiseUntil>now()),cosmetics:p.cosmetics||{skinId:null,petId:null,accessoryId:null,decorationId:null}})),
     youAreGhost:!!viewer&&!viewer.alive,
     yourRole:viewerRole?{...viewerRole}:null,
@@ -129,7 +143,7 @@ export function publicGame(game,viewerId) {
     obstacles:MAP_OBSTACLES.map(o=>({...o})),
     bodies:game.bodies.map(b=>({id:b.id,reported:b.reported,x:Number.isFinite(b.x)?b.x:null,y:Number.isFinite(b.y)?b.y:null})),holograms:(game.holograms||[]).filter(h=>h.expiresAt>now()).map(h=>({id:h.id,x:h.x,y:h.y,ownerId:h.ownerId,path:h.path,createdAt:h.createdAt,expiresAt:h.expiresAt})),
     articles:(game.articles||[]).slice(-3).map(a=>({id:a.id,at:a.at,text:a.text})),
-    meeting:game.meeting?{id:game.meeting.id,kind:game.meeting.kind||"report",reportedBy:game.meeting.reportedBy||null,reporterNickname:game.players.find(p=>p.id===game.meeting.reportedBy)?.nickname||null,startedAt:game.meeting.startedAt,discussionEndsAt:game.meeting.discussionEndsAt||game.meeting.startedAt,endsAt:game.meeting.endsAt,submitted:Object.keys(game.meeting.votes).length,votedIds:Object.keys(game.meeting.votes),aliveCount:game.players.filter(p=>p.alive).length,yourVote:game.meeting.votes[viewerId]?.target||null,messages:(game.meeting.messages||[]).filter(m=>viewerSeesGhosts||!m.ghost).map(m=>({...m}))}:null,
+    meeting:game.meeting?{id:game.meeting.id,kind:game.meeting.kind||"report",reportedBy:game.meeting.reportedBy||null,reporterNickname:game.players.find(p=>p.id===game.meeting.reportedBy)?.nickname||null,startedAt:game.meeting.startedAt,discussionEndsAt:game.meeting.discussionEndsAt||game.meeting.startedAt,endsAt:game.meeting.endsAt,discussionSeconds:game.meeting.discussionSeconds??12,voteSeconds:game.meeting.voteSeconds??48,submitted:Object.keys(game.meeting.votes).length,votedIds:Object.keys(game.meeting.votes),aliveCount:game.players.filter(p=>p.alive).length,yourVote:game.meeting.votes[viewerId]?.target||null,messages:(game.meeting.messages||[]).filter(m=>viewerSeesGhosts||!m.ghost).map(m=>({...m}))}:null,
     lastMeetingResult:game.lastMeetingResult?{...game.lastMeetingResult,votes:(game.lastMeetingResult.votes||[]).map(v=>({...v}))}:null,
     sabotage:game.sabotage?{type:game.sabotage.type,endsAt:game.sabotage.endsAt,repaired:game.sabotage.repaired}:null,
     winner:game.winner
@@ -154,7 +168,7 @@ function checkTaskWin(game){
 }
 export function movePlayer(game,playerId,x,y){
   // Un fantôme se déplace aussi, et il traverse les obstacles.
-  const player=game.players.find(p=>p.id===playerId);if(game.status!=="playing"||!player)throw new Error("Déplacement impossible.");
+  const player=game.players.find(p=>p.id===playerId);if(game.meeting)throw new Error("Réunion en cours : tu es bloqué sur le chat jusqu'à la fin du vote.");if(game.status!=="playing"||!player)throw new Error("Déplacement impossible.");
   if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>1000||y<0||y>700)throw new Error("Position invalide.");
   if(Math.hypot(x-player.x,y-player.y)>115)throw new Error("Déplacement trop rapide.");
   if(now()-(player.lastMoveAt||0)<70)throw new Error("Déplacement trop rapide.");
@@ -164,7 +178,7 @@ export function movePlayer(game,playerId,x,y){
 export function completeTask(game,playerId,taskId){
   // Fantôme actif : un gentil mort termine ses tâches pour aider son équipe.
   const player=game.players.find(p=>p.id===playerId);const role=game.roles[playerId];
-  if(game.status!=="playing"||!player||role?.team!=="good")throw new Error("Seuls les joueurs de l'équipe des gentils peuvent accomplir les tâches.");
+  if(game.meeting)throw new Error("Réunion en cours : les tâches attendront la fin du vote.");if(game.status!=="playing"||!player||role?.team!=="good")throw new Error("Seuls les joueurs de l'équipe des gentils peuvent accomplir les tâches.");
   const task=game.tasks[playerId]?.find(t=>t.id===taskId);if(!task)throw new Error("Tâche introuvable.");
   if(task.completed)throw new Error("Cette tâche est déjà terminée.");
   if(Number.isFinite(task.x)&&Number.isFinite(task.y)&&Math.hypot(player.x-task.x,player.y-task.y)>TASK_RANGE)throw new Error("Tu es trop loin : va dans "+task.room+" pour faire cette tâche.");
@@ -325,20 +339,24 @@ export function useRolePower(game,playerId,power,targetId,guessRole){
   throw new Error("Pouvoir inconnu.");
 }
 export function startSabotage(game,playerId,type){
+  if(game.meeting)throw new Error("Réunion en cours : sabotage impossible.");
   const player=alive(game,playerId);if(game.status!=="playing"||game.sabotage||game.roles[playerId]?.team!=="evil")throw new Error("Sabotage indisponible.");
   if(!["cantine","electricite"].includes(type))throw new Error("Sabotage inconnu.");
   game.sabotage={type,startedAt:now(),endsAt:now()+90000,repaired:false};event(game,"sabotage",{type});
   return game.sabotage;
 }
 export function repairSabotage(game,playerId){
+  if(game.meeting)throw new Error("Réunion en cours : réparation impossible.");
   if(game.status!=="playing"||!alive(game,playerId)||game.roles[playerId]?.team==="evil"||!game.sabotage)throw new Error("Aucun sabotage à réparer.");
   game.sabotage.repaired=true;game.sabotage=null;event(game,"sabotage-repaired",{playerId});return true;
 }
-// Réunion : 12 s de discussion (chat), puis le vote s'ouvre jusqu'à la fin (60 s au total).
+// Réunion bloquée sur le chat : discussion (durée choisie par le créateur,
+// 12 s par défaut), puis vote (48 s par défaut, soit 60 s au total comme avant).
 export const MEETING_DISCUSSION_MS=12000, MEETING_TOTAL_MS=60000;
 function startMeeting(game,playerId,kind,bodyId=null){
-  const startedAt=now();
-  game.meeting={id:randomUUID(),kind,reportedBy:playerId,bodyId,startedAt,discussionEndsAt:startedAt+MEETING_DISCUSSION_MS,endsAt:startedAt+MEETING_TOTAL_MS,votes:{},skip:[],messages:[]};
+  const startedAt=now();const settings=normalizeRoomSettings(game.settings);
+  const discussionMs=settings.discussionSeconds*1000,voteMs=settings.voteSeconds*1000;
+  game.meeting={id:randomUUID(),kind,reportedBy:playerId,bodyId,startedAt,discussionEndsAt:startedAt+discussionMs,endsAt:startedAt+discussionMs+voteMs,discussionSeconds:settings.discussionSeconds,voteSeconds:settings.voteSeconds,votes:{},skip:[],messages:[]};
   event(game,"meeting",{bodyId,kind,reportedBy:playerId});
   return game.meeting;
 }
@@ -367,7 +385,7 @@ export function sendMeetingMessage(game,playerId,text){
   game.meeting.messages??=[];
   const last=[...game.meeting.messages].reverse().find(m=>m.playerId===playerId);
   if(last&&now()-last.at<700)throw new Error("Doucement, laisse les autres parler.");
-  const message={id:randomUUID(),playerId,nickname:player.nickname,text:clean,at:now(),ghost:!player.alive};
+  const message={id:randomUUID(),playerId,nickname:player.nickname,text:clean,at:now(),ghost:!player.alive,isBot:!!player.isBot};
   game.meeting.messages.push(message);
   if(game.meeting.messages.length>80)game.meeting.messages.splice(0,game.meeting.messages.length-80);
   event(game,"meeting-message",{playerId});
@@ -600,8 +618,335 @@ function botVotes(game,actions){
     try{
       vote(game,bot.id,target);
       actions.push({type:"vote",botId:bot.id,target});
+      botAnnounceVote(game,bot,target,actions);
     }catch{/* vote déjà enregistré ou réunion terminée entre-temps */}
   }
+}
+// ---- Les bots parlent pendant les réunions ----
+// Messages en français, étalés pendant la discussion, composés au moment de
+// l'envoi depuis ce que le bot sait vraiment : tâche terminée, position,
+// indices publics de suspicion (suspicionScores) et sa propre mémoire
+// (inspection du Détective). Un gentil n'utilise jamais le rôle secret des
+// autres. Les méchants mentent : faux alibi, accusation d'un innocent.
+// Tout passe par sendMeetingMessage, comme les joueurs humains.
+const BOT_CHAT = Object.freeze({
+  reporterBody:[
+    "j'ai trouvé {victim} près de {room} 😱",
+    "corps signalé vers {room}, c'est {victim}… qui était par là ?",
+    "oh non, {victim} est tombé près de {room} ! vous avez vu quelqu'un ?",
+    "je viens de trouver {victim} vers {room}, j'ai signalé direct"
+  ],
+  reporterEmergency:[
+    "j'ai appuyé sur l'urgence, j'ai un gros doute 🤔",
+    "réunion ! quelqu'un se comporte bizarrement, t'étais où {name} ?",
+    "stop, on discute : qui a vu quelque chose ?"
+  ],
+  alibiTask:[
+    "moi j'étais à {room}, je viens de finir « {task} » 🔧",
+    "j'étais vers {room} pour ma tâche, j'ai rien vu",
+    "alibi : {room}, tâche « {task} » terminée, vérifiez la barre !"
+  ],
+  alibiPlace:[
+    "j'étais du côté de {room}, loin de tout ça",
+    "moi je traînais vers {room}, j'ai croisé personne de louche",
+    "j'étais à {room}, je faisais mes tâches tranquille 🐾"
+  ],
+  alibiWith:[
+    "j'étais avec {name} vers {room}, il peut le dire",
+    "{name} m'a vu vers {room}, demandez-lui",
+    "j'étais pas loin de {name}, on était vers {room}"
+  ],
+  accuseNearBody:[
+    "je suis presque sûr pour {name}, je l'ai vu près du corps 👀",
+    "{name} traînait juste à côté du corps, c'est louche…",
+    "attendez, {name} était vers {room} quand c'est arrivé, non ?"
+  ],
+  accuseSure:[
+    "faites-moi confiance, c'est {name}. je le sens à 100%",
+    "c'est {name}, je suis sûr de moi, votez-le",
+    "{name} est le traître, croyez-moi sur ce coup"
+  ],
+  accuseVague:[
+    "je trouve {name} bizarre depuis le début 🤨",
+    "{name} me suit partout, ça sent pas bon",
+    "hmm, {name} avait l'air de fuir tout à l'heure…",
+    "je sais pas vous, mais {name} me paraît louche"
+  ],
+  question:[
+    "t'étais où, {name} ?",
+    "{name}, tu faisais quoi vers {room} ?",
+    "quelqu'un a vu {name} faire une tâche, au moins ?",
+    "et toi {name}, t'as vu quoi ?"
+  ],
+  defend:[
+    "quoi ? c'est pas moi ! j'étais à {room} 😿",
+    "accusez pas au hasard, j'ai fait mes tâches moi",
+    "non mais sérieux, c'est pas moi, regardez ailleurs",
+    "je suis gentil, promis, j'étais vers {room}"
+  ],
+  defendEvil:[
+    "moi ? jamais de la vie, j'étais à {room} en train de bosser",
+    "c'est faux, demandez à {name}, on s'est croisés",
+    "vous allez éliminer un innocent, bravo… j'étais à {room}"
+  ],
+  agree:[
+    "oui, {name} est louche, je suis d'accord",
+    "pareil, je vote {name} aussi",
+    "ça se tient, {name} avait un comportement bizarre"
+  ],
+  unsure:[
+    "j'ai rien vu moi 🤷",
+    "je sais pas qui voter, on a pas de preuve",
+    "si on est pas sûrs, on skip ?",
+    "hmm… je préfère attendre, pas d'élimination au hasard"
+  ],
+  dodo:[
+    "votez pour moi si vous voulez, je suis très louche 😏",
+    "c'est peut-être moi, qui sait…",
+    "je me défendrai pas, faites ce que vous voulez"
+  ],
+  ghostKiller:[
+    "bouh 👻 c'est {name} qui m'a eu, mais chut, les vivants entendent pas",
+    "je sais qui c'est… {name} ! dommage que je peux rien dire aux vivants 😭"
+  ],
+  ghost:[
+    "bouh 👻 finissez vos tâches, je compte sur vous",
+    "je flotte et je regarde… courage l'équipe !",
+    "les fantômes aussi font leurs tâches, on lâche rien 💪",
+    "j'aurais dû rester près du groupe 😿"
+  ],
+  voteFor:[
+    "ok je vote {name}",
+    "mon vote va pour {name}, désolé si je me trompe",
+    "je mets mon vote sur {name}"
+  ],
+  voteSkip:[
+    "je skip, pas assez de preuves",
+    "je passe ce tour, on verra au prochain corps… enfin j'espère pas"
+  ]
+});
+function fillBotTemplate(template,vars){
+  return template.replace(/\{(\w+)\}/g,(all,key)=>vars[key]??all);
+}
+// Petite personnalité stable par pseudo : émojis, majuscules, ponctuation.
+function botChatStyle(bot){
+  const seed=[...bot.nickname].reduce((sum,ch)=>sum+ch.charCodeAt(0),0);
+  return seed%4;
+}
+function styleBotText(bot,text){
+  const style=botChatStyle(bot);
+  let out=text;
+  if(style===1&&Math.random()<0.6)out=out.charAt(0).toUpperCase()+out.slice(1);
+  if(style===2&&Math.random()<0.5&&!/[.!?…]$/.test(out))out+=" !";
+  if(style===3&&Math.random()<0.45&&!/\p{Extended_Pictographic}/u.test(out))out+=" "+pick(["🐱","👀","😅","🐾"]);
+  return out.slice(0,160);
+}
+function roomNameAt(x,y){
+  if(!Number.isFinite(x)||!Number.isFinite(y))return "la carte";
+  return [...TASKS].sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0].room;
+}
+function botLastCompletedTask(game,bot){
+  const done=[...game.events].reverse().find(item=>item.type==="task"&&item.playerId===bot.id);
+  if(!done)return null;
+  return (game.tasks[bot.id]||[]).find(t=>t.id===done.taskId)||null;
+}
+function botIsDeceptive(game,bot){
+  const role=game.roles[bot.id];
+  return role?.team==="evil"||["Pélican","Death Note"].includes(role?.role);
+}
+// Cible d'accusation crédible : indices publics uniquement pour les gentils ;
+// les méchants détournent vers l'innocent le plus suspect aux yeux des autres.
+function botAccuseTarget(game,bot){
+  const others=otherAlive(game,bot);
+  if(!others.length)return null;
+  const scores=suspicionScores(game,bot);
+  const ranked=[...others].sort((a,b)=>(scores[b.id]||0)-(scores[a.id]||0));
+  if(botIsDeceptive(game,bot)){
+    const innocents=ranked.filter(p=>game.roles[p.id]?.team!=="evil");
+    return innocents.length?{target:innocents[0],score:scores[innocents[0].id]||0}:null;
+  }
+  if(game.roles[bot.id]?.role==="Dodo")return {target:pick(others),score:0};
+  const top=ranked[0];
+  return top?{target:top,score:scores[top.id]||0}:null;
+}
+function composeBotChat(game,bot,kind){
+  const meeting=game.meeting;
+  const role=game.roles[bot.id];
+  const body=game.bodies.find(b=>b.id===meeting.bodyId)||game.bodies[game.bodies.length-1];
+  const victim=body?game.players.find(p=>p.id===body.playerId):null;
+  const vars={
+    victim:victim?.nickname||"un joueur",
+    room:body&&Number.isFinite(body.x)?roomNameAt(body.x,body.y):roomNameAt(bot.x,bot.y),
+    name:"",task:""
+  };
+  const pickFrom=bank=>fillBotTemplate(pick(BOT_CHAT[bank]),vars);
+  if(!bot.alive){
+    const killerEvent=[...game.events].reverse().find(item=>(item.type==="elimination"||item.type==="sheriff-shot"||item.type==="pelican-devour")&&item.targetId===bot.id);
+    const killer=killerEvent?game.players.find(p=>p.id===killerEvent.playerId):null;
+    if(killer&&role?.team==="good"&&Math.random()<0.7){vars.name=killer.nickname;return pickFrom("ghostKiller");}
+    return pickFrom("ghost");
+  }
+  if(kind==="reporter"){
+    if(meeting.kind==="emergency"){
+      const suspect=botAccuseTarget(game,bot);
+      vars.name=suspect?.target.nickname||"tout le monde";
+      return pickFrom("reporterEmergency");
+    }
+    return pickFrom("reporterBody");
+  }
+  if(role?.role==="Dodo"&&Math.random()<0.55)return pickFrom("dodo");
+  if(kind==="defend"){
+    vars.room=botIsDeceptive(game,bot)?botFakeTaskPoint(game,bot).room:roomNameAt(bot.x,bot.y);
+    const other=nearestOf(bot,otherAlive(game,bot));
+    vars.name=other?.nickname||"quelqu'un";
+    return pickFrom(botIsDeceptive(game,bot)?"defendEvil":"defend");
+  }
+  if(kind==="accuse"||kind==="agree"){
+    const suspect=botAccuseTarget(game,bot);
+    if(!suspect)return pickFrom("unsure");
+    vars.name=suspect.target.nickname;
+    vars.room=body&&Number.isFinite(body.x)?roomNameAt(body.x,body.y):roomNameAt(suspect.target.x,suspect.target.y);
+    if(kind==="agree")return pickFrom("agree");
+    const nearBody=body&&Number.isFinite(body.x)&&dist(suspect.target,body)<200;
+    if((bot.suspicion?.[suspect.target.id]||0)>=6)return pickFrom("accuseSure");
+    if(nearBody&&suspect.score>=0.8)return pickFrom("accuseNearBody");
+    if(suspect.score>=1.5)return pickFrom("accuseVague");
+    return botIsDeceptive(game,bot)?pickFrom("accuseVague"):pickFrom("unsure");
+  }
+  if(kind==="question"){
+    const suspect=botAccuseTarget(game,bot);
+    const target=suspect?.target||pick(otherAlive(game,bot));
+    if(!target)return pickFrom("unsure");
+    vars.name=target.nickname;
+    vars.room=roomNameAt(target.x,target.y);
+    return pickFrom("question");
+  }
+  if(kind==="unsure")return pickFrom("unsure");
+  // Alibi (par défaut) : vrai pour les gentils, inventé pour les méchants.
+  if(botIsDeceptive(game,bot)){
+    const fake=botFakeTaskPoint(game,bot);
+    vars.room=fake.room;vars.task=fake.name;
+    return pickFrom(Math.random()<0.6?"alibiTask":"alibiPlace");
+  }
+  const done=botLastCompletedTask(game,bot);
+  if(done){vars.room=done.room;vars.task=done.name;return pickFrom("alibiTask");}
+  const witness=otherAlive(game,bot).filter(p=>dist(bot,p)<230).sort((a,b)=>dist(bot,a)-dist(bot,b))[0];
+  if(witness&&Math.random()<0.55){vars.name=witness.nickname;vars.room=roomNameAt(bot.x,bot.y);return pickFrom("alibiWith");}
+  const nextTask=botNearestTask(game,bot);
+  vars.room=nextTask?.room||roomNameAt(bot.x,bot.y);
+  // Pas encore de tâche terminée : le gentil dit où il était, sans inventer.
+  return pickFrom("alibiPlace");
+}
+// Plan de discussion : qui parle, quand, avec quelle intention. Le texte est
+// composé à l'envoi pour réagir à l'état réel de la réunion.
+function planBotChat(game){
+  const meeting=game.meeting;
+  const aliveBots=game.players.filter(p=>p.isBot&&p.alive);
+  const ghostBots=game.players.filter(p=>p.isBot&&!p.alive);
+  const shuffledBots=shuffle(aliveBots);
+  const plan=[];
+  const reporter=aliveBots.find(p=>p.id===meeting.reportedBy);
+  if(reporter)plan.push({botId:reporter.id,kind:"reporter",dueAt:meeting.startedAt+700});
+  const kinds=["alibi","question","accuse","alibi","unsure","accuse","question","agree"];
+  let slot=0;
+  for(const bot of shuffledBots){
+    if(bot.id===meeting.reportedBy)continue;
+    // Les premiers bots parlent à coup sûr, les autres selon l'ambiance.
+    if(slot>=4&&Math.random()<0.35)continue;
+    plan.push({botId:bot.id,kind:kinds[slot%kinds.length],dueAt:meeting.startedAt+2000+slot*1900+Math.random()*900});
+    slot++;
+    if(plan.length>=8)break;
+  }
+  // Deuxième vague courte : réactions pendant le début du vote.
+  for(const bot of shuffle(aliveBots).slice(0,2)){
+    plan.push({botId:bot.id,kind:pick(["agree","unsure","question"]),dueAt:meeting.discussionEndsAt+2500+Math.random()*6000});
+  }
+  for(const [index,bot] of shuffle(ghostBots).slice(0,2).entries()){
+    plan.push({botId:bot.id,kind:"ghost",dueAt:meeting.startedAt+3000+index*6000+Math.random()*1500});
+  }
+  meeting.botChat={plan,spoken:{},aliveSent:0,ghostSent:0,announcedVotes:0,reacted:[],usedTexts:[]};
+  return meeting.botChat;
+}
+function sendBotChat(game,bot,kind,actions){
+  const state=game.meeting.botChat;
+  let text="";
+  for(let attempt=0;attempt<4;attempt++){
+    text=styleBotText(bot,composeBotChat(game,bot,kind));
+    if(!state.usedTexts.includes(text))break;
+  }
+  try{
+    const message=sendMeetingMessage(game,bot.id,text);
+    state.usedTexts.push(text);
+    state.spoken[bot.id]=(state.spoken[bot.id]||0)+1;
+    if(bot.alive)state.aliveSent++;else state.ghostSent++;
+    actions.push({type:"chat",botId:bot.id,text:message.text,ghost:message.ghost});
+    return true;
+  }catch{return false;}
+}
+// Réaction immédiate : un bot accusé ou interrogé par son pseudo se défend.
+function botChatReactions(game,actions,budget){
+  const meeting=game.meeting,state=meeting.botChat;
+  let sent=0;
+  for(const message of meeting.messages||[]){
+    if(sent>=budget)break;
+    const author=game.players.find(p=>p.id===message.playerId);
+    if(!author||author.isBot)continue;
+    const text=message.text.toLocaleLowerCase("fr");
+    for(const bot of game.players.filter(p=>p.isBot&&p.alive===!message.ghost)){
+      if(sent>=budget)break;
+      const key=message.id+":"+bot.id;
+      if(state.reacted.includes(key))continue;
+      if(!text.includes(bot.nickname.toLocaleLowerCase("fr")))continue;
+      state.reacted.push(key);
+      const accused=/suspect|louche|c'est lui|c'est elle|vote|méchant|traître|coupable|vu près/.test(text);
+      const asked=/où|quoi|tâche|\?/.test(text);
+      if((accused||asked)&&(state.spoken[bot.id]||0)<3&&state.aliveSent<9){
+        if(sendBotChat(game,bot,accused?"defend":"alibi",actions))sent++;
+      }
+    }
+  }
+  return sent;
+}
+function botChatTurn(game,actions){
+  const meeting=game.meeting;
+  if(!meeting||now()>meeting.endsAt)return;
+  if(!meeting.botChat)planBotChat(game);
+  const state=meeting.botChat;
+  // Rythme humain : au plus 2 messages de vivants et 1 de fantôme par tour
+  // (le tour des bots dure environ 2,5 s), jamais tout le monde d'un coup.
+  let aliveBudget=2,ghostBudget=1;
+  aliveBudget-=botChatReactions(game,actions,aliveBudget);
+  const due=state.plan.filter(entry=>entry.dueAt<=now()).sort((a,b)=>a.dueAt-b.dueAt);
+  for(const entry of due){
+    const bot=game.players.find(p=>p.id===entry.botId);
+    if(!bot){state.plan.splice(state.plan.indexOf(entry),1);continue;}
+    if(bot.alive&&(aliveBudget<=0||state.aliveSent>=9))continue;
+    if(!bot.alive&&(ghostBudget<=0||state.ghostSent>=3))continue;
+    if((state.spoken[bot.id]||0)>=3){state.plan.splice(state.plan.indexOf(entry),1);continue;}
+    state.plan.splice(state.plan.indexOf(entry),1);
+    if(sendBotChat(game,bot,entry.kind,actions)){
+      if(bot.alive)aliveBudget--;else ghostBudget--;
+    }
+  }
+}
+// Annonce de vote : seulement quelques bots, pour ne pas noyer le chat.
+function botAnnounceVote(game,bot,target,actions){
+  const meeting=game.meeting;
+  if(!meeting)return;
+  if(!meeting.botChat)planBotChat(game);
+  const state=meeting.botChat;
+  if(state.announcedVotes>=2||state.aliveSent>=10||Math.random()<0.5)return;
+  const targetPlayer=target==="skip"?null:game.players.find(p=>p.id===target);
+  let text;
+  if(game.roles[bot.id]?.role==="Dodo"&&target===bot.id)text=pick(BOT_CHAT.dodo);
+  else if(!targetPlayer)text=pick(BOT_CHAT.voteSkip);
+  else text=fillBotTemplate(pick(BOT_CHAT.voteFor),{name:targetPlayer.nickname});
+  try{
+    const message=sendMeetingMessage(game,bot.id,styleBotText(bot,text));
+    state.announcedVotes++;state.aliveSent++;
+    state.spoken[bot.id]=(state.spoken[bot.id]||0)+1;
+    actions.push({type:"chat",botId:bot.id,text:message.text,ghost:false});
+  }catch{/* réunion terminée par ce vote, ou anti-spam */}
 }
 function botReportIfSeen(game,bot,profile,actions){
   const body=game.bodies.find(b=>!b.reported&&Number.isFinite(b.x)&&Number.isFinite(b.y)&&dist(bot,b)<=profile.perception);
@@ -886,6 +1231,7 @@ export function botTurn(game){
     actions.push({type:"meeting-result"});
   }
   if(game.status==="playing"&&game.meeting){
+    botChatTurn(game,actions);
     botVotes(game,actions);
   }else if(game.status==="playing"){
     for(const bot of game.players.filter(p=>p.isBot&&(p.alive||game.roles[p.id]?.team==="good"))){
@@ -893,8 +1239,8 @@ export function botTurn(game){
       try{botAct(game,bot,actions);}
       catch(error){actions.push({type:"error",botId:bot.id,message:error.message});}
     }
-    // Un corps signalé pendant le tour ouvre la réunion : les bots peuvent déjà voter.
-    if(game.status==="playing"&&game.meeting)botVotes(game,actions);
+    // Un corps signalé pendant le tour ouvre la réunion : les bots parlent et votent.
+    if(game.status==="playing"&&game.meeting){botChatTurn(game,actions);botVotes(game,actions);}
   }
   if(game.status==="playing"&&!game.meeting){
     if(!checkTaskWin(game)){

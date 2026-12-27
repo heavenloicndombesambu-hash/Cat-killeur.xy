@@ -45,7 +45,7 @@ GitHub Actions exécute ces deux commandes lors des push sur main et des pull re
 
 ## Bots configurables
 
-L’hôte peut choisir entre 0 et le nombre de places disponibles moins une place pour lui-même. Les bots sont ajoutés au salon dès sa création. Difficultés proposées : facile, normal, difficile, impossible et démon. Une première boucle automatique de bots existe dans le moteur (déplacements, tâches et actions basiques selon leur équipe). Leur IA va aux objectifs, utilise les pouvoirs, signale les corps et vote selon des indices publics ; la discussion en langage naturel reste hors de portée.
+L’hôte peut choisir entre 0 et le nombre de places disponibles moins une place pour lui-même. Les bots sont ajoutés au salon dès sa création. Difficultés proposées : facile, normal, difficile, impossible et démon. Une première boucle automatique de bots existe dans le moteur (déplacements, tâches et actions basiques selon leur équipe). Leur IA va aux objectifs, utilise les pouvoirs, signale les corps et vote selon des indices publics. Pendant les réunions, les bots parlent dans le chat : alibis, accusations, défenses, mensonges des méchants et messages de fantômes, marqués « BOT » dans la discussion.
 
 
 ## Parties en ligne (première version serveur)
@@ -58,3 +58,7 @@ L’hôte peut choisir entre 0 et le nombre de places disponibles moins une plac
 - Les mises à jour sont diffusées par Server-Sent Events. Le client conserve la session de salon dans la session du navigateur pour pouvoir la restaurer après rechargement.
 
 Les vraies parties multijoueur se lancent même sans base grâce au mode invité (pseudo temporaire). Pour activer comptes, boutique, passe, amis, progression et persistance des salons, configurer `DATABASE_URL` sur Render (procédure pas à pas dans docs/DATABASE_SETUP.md). Le serveur applique automatiquement `database/schema.sql` au démarrage. Sans PostgreSQL, les routes de compte répondent 503 proprement.
+
+## Réglages du créateur
+
+Dans le lobby, le créateur du salon choisit la durée de discussion (chat bloqué dès qu'un corps est signalé : 0, 12, 15, 30, 45 ou 60 s), la durée du vote (30, 48, 60 ou 90 s) et les rôles activés parmi les 22 (presets « Tout activer » et « Classique » 16 rôles). L'Équipier reste toujours disponible et au moins un rôle Méchant doit rester activé. Les réglages sont visibles par tous, modifiables seulement par le créateur avant le lancement, et appliqués côté serveur.

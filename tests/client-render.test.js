@@ -98,6 +98,8 @@ test("réunions et votes beaux : alerte, cartes, chat, résultats", () => {
   // Le chat et les votes se mettent à jour en place, sans reconstruire l'écran (leçon joystick).
   assert.match(app, /refreshLiveHud\(data\.game\);refreshMeeting\(data\.game\);return;/);
   assert.match(app, /box\.insertAdjacentHTML\("beforeend",chatMessageHtml\(m\)\)/);
+  // Les bots qui parlent sont marqués BOT dans le chat, pas déguisés en humains.
+  assert.ok(app.includes("chat-bot-tag") && css.includes(".chat-bot-tag"));
   for (const sel of [".meeting-alert{", ".vote-card{", ".chat-messages{", ".meeting-result{", ".vote-grid{"])
     assert.ok(css.includes(sel), sel + " manquant");
 });
@@ -147,4 +149,14 @@ test("interface finie : icônes dessinées, palette bleu/violet/cyan, textes de 
   assert.match(css, /\.ui-icon\{/);
   assert.match(app, /Qui est le traître/);
   assert.doesNotMatch(app, /PREMIÈRE VERSION JOUABLE/);
+});
+
+test("lobby créateur : durées, rôles et réunion bloquée sur le chat", () => {
+  assert.match(app, /RÉGLAGES DE LA PARTIE/);
+  assert.match(app, /data-room-role/);
+  assert.match(app, /TOUT ACTIVER \(22 RÔLES\)/);
+  assert.match(app, /CLASSIQUE \(16 RÔLES\)/);
+  assert.match(app, /meeting-locked/);
+  assert.match(app, /bloqué sur le chat/);
+  assert.doesNotMatch(app, /ChatGPT|intelligence artificielle/i);
 });

@@ -16,7 +16,7 @@ Jeu de déduction sociale multijoueur original du studio CAT AND COW : client we
 ## Limites honnêtes
 - `DATABASE_URL` pas encore raccordée sur Render : comptes/progression indisponibles en production tant que ce n'est pas fait (procédure : `docs/DATABASE_SETUP.md`). Base gratuite de test : expiration le 22 janvier 2027.
 - Illustrations finales/sprites et effets par rôle : rendu Canvas dessiné en code, pas d'assets finaux.
-- Bots : déduction simple sur indices publics, pas de discussion en langage naturel.
+- Bots : déduction simple sur indices publics. Pendant les réunions, ils parlent dans le chat (alibis, accusations fondées sur les indices, défenses, mensonges des méchants, chat des fantômes) avec des phrases variées composées depuis l'état réel de la partie ; ils réagissent aux accusations par pseudo, mais ne comprennent pas le langage libre au-delà de ça.
 - Interface d'administration réservée aux comptes admin (maximum 2 admins avec le code 7A3 dans le pseudo, une 3e personne part en cellule 2 heures ; nomination depuis le panneau ou liste exacte ADMIN_USERNAMES ; voir docs/ADMIN.md) : comptes, Cataris, ban/déban, salons. Cataris infini pour les admins. Pas de paiement réel ; premium du passe débloqué par le champ en base pour l'instant.
 - Vraie partie à plusieurs humains sur iPhone/Android encore à tester avec le créateur.
 
