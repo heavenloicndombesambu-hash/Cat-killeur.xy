@@ -9,6 +9,13 @@ création/activation). Le rôle est reconnu à la création du compte, à la
 connexion, au changement de pseudo et au démarrage du serveur, et il est
 conservé en base (`accounts.is_admin`, `admin_source = 'code_7a3'`).
 
+**Un admin garde son rôle même s'il change de pseudo**, y compris s'il
+retire `7A3` de son pseudo : ça vaut pour les admins du code, les admins
+nommés depuis le panneau et les admins de la liste `ADMIN_USERNAMES`
+(tant que leur pseudo d'origine reste dans la liste). La place `7A3`
+reste occupée par le compte : changer de pseudo ne libère pas la place
+et ne permet pas à une 3e personne de la prendre.
+
 Un admin peut aussi nommer un autre compte admin depuis le panneau
 d'administration (et lui retirer le rôle), sans code dans le pseudo. Un
 admin nommé depuis le panneau ne prend pas de place `7A3`.
@@ -38,11 +45,14 @@ règle, pas plus qu'un admin nommé depuis le panneau ou un pseudo exact de
 
 ## Libérer une place
 
-- Un des 2 admins retire `7A3` de son pseudo : il perd le rôle et sa place
-  se libère pour le prochain compte qui mettra le code.
+- Changer de pseudo (même en retirant `7A3`) ne libère **pas** la place :
+  l'admin garde son rôle et sa place.
 - Un admin retire le rôle d'un admin du code depuis le panneau
-  (**RETIRER ADMIN**) : la place se libère aussi, et le compte retiré ne
-  reprend pas la place tout seul avec le même pseudo.
+  (**RETIRER ADMIN**) : c'est le seul moyen de libérer la place, et le
+  compte retiré ne reprend pas la place tout seul avec le même pseudo.
+- Désactiver le code (`ADMIN_CODE_7A3=off`) retire le rôle des admins du
+  code ; retirer le pseudo d'origine de `ADMIN_USERNAMES` retire celui
+  des admins de la liste.
 
 ## Ce que voit un admin
 
@@ -83,3 +93,29 @@ admins nommés depuis le panneau, sont admins.
 
 Aucun mot de passe ni secret n'est à mettre dans le code ou dans GitHub :
 les pseudos admin vivent uniquement dans les variables Render.
+
+## Commandes admin supplémentaires
+
+Le panneau d'administration contient aussi :
+
+- **Statistiques** : comptes, joueurs en ligne, salons actifs, parties jouées.
+- **Annonce** à tous les joueurs connectés et dans les salons en attente.
+- **Détail d'un compte** : niveau, XP, victoires/défaites, dernière connexion,
+  passe de combat, avertissements et inventaire (jamais le mot de passe).
+- **XP / niveaux** : donner ou retirer de l'XP (500 XP = 1 niveau), appliqué
+  aussi au passe de la saison en cours.
+- **Objets** : offrir n'importe quel objet du catalogue, ou retirer un objet
+  de l'inventaire (il est aussi déséquipé).
+- **Passe premium** : débloquer ou verrouiller la piste premium d'un joueur.
+- **Réinitialisation** : passe, progression, ou les deux (confirmation requise).
+- **Avertissement** : message que le joueur voit à sa prochaine connexion.
+- **Cellule réglable** : de 5 minutes à 7 jours, avec raison optionnelle ;
+  la liste « Cellule et bannis » montre le temps restant et permet de libérer.
+- **Salons** : lancer ou arrêter une partie, expulser un joueur, fermer ou
+  supprimer un salon.
+
+Toutes ces commandes sont revérifiées côté serveur (401 si non connecté,
+403 si non-admin), protégées par CSRF et limitation de débit, et journalisées
+dans `moderation_actions`. Un administrateur ne peut pas se bannir, se mettre
+en cellule ni s'avertir lui-même, et on ne peut pas bannir ou mettre en
+cellule un autre administrateur.

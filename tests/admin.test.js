@@ -143,3 +143,75 @@ test("cellule 7A3 : garde-fous serveur, base et ecran joueur",async ()=>{
   assert.match(client,/error\.data\?\.code==="cell_7a3"/);
   assert.doesNotMatch(client,/ChatGPT|intelligence artificielle/i);
 });
+
+test("admin : nouvelles commandes comptes, modération, salons et stats",async ()=>{
+  const server=await readFile("server/index.js","utf8");
+  const client=await readFile("client/app.js","utf8");
+  const schema=await readFile("database/schema.sql","utf8");
+  // Routes serveur des nouvelles commandes.
+  for(const marker of [
+    "/api/admin/announce","/api/announcement","stats:{","sanctioned:",
+    "grant_xp","gift_item","remove_item","reset_progress","set_premium",
+    "account_warnings","cell_admin","room_close","room_kick","room_start","room_stop",
+    "logModeration","broadcastAnnouncement","adminTarget"
+  ]) assert.ok(server.includes(marker),"marqueur commande admin manquant : "+marker);
+  for(const route of ["xp","items","reset","premium","warn","cell"])
+    assert.ok(server.includes("/"+route+"$/i"),"route admin manquante : "+route);
+  // Protections : jamais soi-même, jamais un admin en cellule, confirmations.
+  assert.match(server,/Tu ne peux pas te mettre en cellule toi-même/);
+  assert.match(server,/Impossible de mettre un administrateur en cellule/);
+  assert.match(server,/Tu ne peux pas t'avertir toi-même/);
+  assert.match(server,/scope pass, progression ou all, avec confirm=true/);
+  assert.match(server,/entre 5 minutes et 7 jours/);
+  // Le détail d'un compte n'expose jamais le mot de passe ni son hash.
+  const adminSection=server.slice(server.indexOf("async function adminApi"));
+  assert.doesNotMatch(adminSection,/password_hash/);
+  // Journalisation étendue + avertissements en base, cible nullable (annonces).
+  for(const action of ["grant_xp","remove_item","reset_progress","set_premium","warn","cell_admin","announce","room_close","room_kick","room_start","room_stop"])
+    assert.ok(schema.includes("'"+action+"'"),"action de modération manquante en base : "+action);
+  assert.match(schema,/CREATE TABLE IF NOT EXISTS account_warnings/);
+  assert.match(schema,/ALTER TABLE moderation_actions ALTER COLUMN target_id DROP NOT NULL/);
+  // Panneau : sections, statistiques, boutons de chaque commande.
+  for(const marker of [
+    "admin-stats","Joueurs en ligne","Parties jouées","data-admin-announce",
+    "data-admin-detail","data-admin-xp","data-admin-gift","data-admin-remove-item",
+    "data-admin-premium","data-admin-warn","data-admin-cell","data-admin-reset",
+    "Cellule et bannis","data-admin-room-action","data-admin-kick-room",
+    "checkAnnouncement","Avertissement :"
+  ]) assert.ok(client.includes(marker),"marqueur panneau admin manquant : "+marker);
+  assert.doesNotMatch(client,/ChatGPT|intelligence artificielle/i);
+});
+
+test("admin : le rôle est gardé après un changement de pseudo", async () => {
+  const base = { codeEnabled: true, hasCode: false, listed: false, listedAdmin: false, listedStillValid: false, panelAdmin: false, isHolder: false, holders: 1, cellServedForCurrent: false };
+  // Admin du code qui retire 7A3 de son pseudo : il garde rôle et place,
+  // même si l'autre place est prise (holders = les autres détenteurs).
+  assert.equal(decideAdminCodeClaim({ ...base, isHolder: true, holders: 1 }), "holder");
+  assert.equal(decideAdminCodeClaim({ ...base, isHolder: true, hasCode: true, holders: 1 }), "holder");
+  // Admin du panneau renommé, avec ou sans code : protégé, jamais de cellule.
+  assert.equal(decideAdminCodeClaim({ ...base, panelAdmin: true, holders: 2 }), "panel");
+  assert.equal(decideAdminCodeClaim({ ...base, panelAdmin: true, hasCode: true, holders: 2 }), "panel");
+  // Admin ADMIN_USERNAMES renommé : gardé tant que le pseudo d'origine
+  // reste dans la liste, retiré seulement si on l'enlève de la liste.
+  assert.equal(decideAdminCodeClaim({ ...base, listedAdmin: true, listedStillValid: true, holders: 2 }), "listed");
+  assert.equal(decideAdminCodeClaim({ ...base, listedAdmin: true, listedStillValid: false, holders: 2 }), "listed-removed");
+  // Code désactivé : le rôle du code tombe, sauf admin aussi dans la liste.
+  assert.equal(decideAdminCodeClaim({ ...base, isHolder: true, codeEnabled: false }), "code-off");
+  assert.equal(decideAdminCodeClaim({ ...base, isHolder: true, codeEnabled: false, listed: true }), "listed");
+  // Un non-admin qui ajoute 7A3 à son pseudo ne contourne pas la limite :
+  // places occupées (même par des admins renommés) = cellule, place libre
+  // (libérée par un retrait du panneau) = admin du code.
+  assert.equal(decideAdminCodeClaim({ ...base, hasCode: true, holders: 2 }), "cell");
+  assert.equal(decideAdminCodeClaim({ ...base, hasCode: true, holders: 1 }), "grant");
+  // Garde-fous serveur : les détenteurs renommés comptent dans les 2 places
+  // (plus de filtre sur le pseudo), pseudo d'origine de la liste conservé.
+  const server = await readFile("server/index.js", "utf8");
+  assert.match(server, /admin_source='code_7a3' AND \(\$1::uuid IS NULL OR id<>\$1\)/);
+  assert.doesNotMatch(server, /username_normalized LIKE '%7a3%'/);
+  assert.match(server, /admin_listed_username/);
+  assert.match(server, /decision==="code-off"\|\|decision==="listed-removed"/);
+  const schema = await readFile("database/schema.sql", "utf8");
+  assert.match(schema, /ADD COLUMN IF NOT EXISTS admin_listed_username TEXT/);
+  const docs = await readFile("docs/ADMIN.md", "utf8");
+  assert.match(docs, /garde son rôle même s'il change de pseudo/);
+});

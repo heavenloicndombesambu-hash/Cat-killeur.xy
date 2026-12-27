@@ -10,6 +10,7 @@ import { createGame, publicGame, normalizeRoomSettings, ROLE_CATALOG, CLASSIC_RO
 const scrypt=promisify(scryptCallback);
 const pool=process.env.DATABASE_URL?new pg.Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.NODE_ENV==="production"?{rejectUnauthorized:false}:undefined,max:8,idleTimeoutMillis:30000,connectionTimeoutMillis:10000}):null;
 let databaseReady=false;
+let globalAnnouncement=null; // annonce admin en memoire, expiree automatiquement
 const SESSION_COOKIE="ck_session";
 const SESSION_DAYS=30;
 function cookieValue(req,name){const raw=req.headers.cookie||"";for(const part of raw.split(";")){const [key,...value]=part.trim().split("=");if(key===name)return decodeURIComponent(value.join("="));}return null;}
@@ -22,6 +23,9 @@ function normalizedUsername(value){return value.normalize("NFKC").toLocaleLowerC
 // peuvent etre admin avec le code "7A3" dans le pseudo (les deux createurs,
 // premieres places prises = premieres gardees). Une 3e personne qui met le
 // code n'est pas admin et part en "cellule" 2 heures (ban temporaire).
+// Un admin déjà en place (code, panneau ou liste) garde son rôle même s'il
+// change de pseudo, y compris sans 7A3, et sa place 7A3 reste occupée :
+// seul un retrait explicite depuis le panneau la libère.
 // Un admin peut aussi en nommer d'autres depuis le panneau (admin_source
 // 'panel', sans utiliser de place 7A3). Pour verrouiller sur les deux pseudos
 // exacts, definir ADMIN_USERNAMES (pseudos exacts separes par des virgules)
@@ -39,7 +43,7 @@ function sendCell(res,cellUntil){sendJson(res,403,{error:cellMessage(cellUntil),
 // peuvent pas prendre la meme place 7A3 ni depasser la limite de 2.
 async function lockAdminCode(client){await client.query("SELECT pg_advisory_xact_lock(730073)");}
 async function countCodeHolders(client,excludeId){
- const result=await client.query("SELECT COUNT(*)::int AS total FROM accounts WHERE is_admin=TRUE AND admin_source='code_7a3' AND username_normalized LIKE '%7a3%' AND ($1::uuid IS NULL OR id<>$1)",[excludeId||null]);
+ const result=await client.query("SELECT COUNT(*)::int AS total FROM accounts WHERE is_admin=TRUE AND admin_source='code_7a3' AND ($1::uuid IS NULL OR id<>$1)",[excludeId||null]);
  return result.rows[0].total;
 }
 async function putInCell(client,account){
@@ -53,66 +57,86 @@ async function putInCell(client,account){
 async function evaluateAdminCode(client,account){
  const normalized=account.username_normalized||normalizedUsername(account.username);
  const holders=await countCodeHolders(client,account.id);
+ const listedNow=isListedAdmin(account.username);
+ // Pseudo d'origine qui a donne le role via ADMIN_USERNAMES : le compte
+ // garde son role apres un changement de pseudo tant que ce pseudo
+ // d'origine reste dans la liste. Anciens comptes 'listed' sans pseudo
+ // d'origine enregistre : leur pseudo actuel faisait foi.
+ const listedOrigin=account.admin_listed_username||(account.admin_source==="listed"?normalized:null);
  const decision=decideAdminCodeClaim({
   codeEnabled:ADMIN_CODE_ENABLED,
   hasCode:hasAdminCode(normalized,ADMIN_CODE_ENABLED),
-  listed:isListedAdmin(account.username),
+  listed:listedNow,
+  listedAdmin:account.admin_source==="listed"&&account.is_admin,
+  listedStillValid:Boolean(listedOrigin&&ADMIN_USERNAMES.has(listedOrigin)),
   panelAdmin:account.admin_source==="panel"&&account.is_admin,
   isHolder:account.admin_source==="code_7a3"&&account.is_admin,
   holders,
   cellServedForCurrent:account.admin_code_cell_for===normalized
  });
  if(decision==="listed"){
-  await client.query("UPDATE accounts SET is_admin=TRUE,admin_source='listed',is_banned=CASE WHEN ban_reason=$2 THEN FALSE ELSE is_banned END,ban_reason=CASE WHEN ban_reason=$2 THEN NULL ELSE ban_reason END,banned_until=CASE WHEN ban_reason=$2 THEN NULL ELSE banned_until END,updated_at=now() WHERE id=$1",[account.id,ADMIN_CODE_CELL_REASON]);
-  account.is_admin=true;account.admin_source="listed";
+  // Ne jamais ecraser une place 7A3 ou un role du panneau : la liste
+  // confirme le role, elle ne le remplace pas.
+  if(account.admin_source==="code_7a3"||account.admin_source==="panel"){
+   account.is_admin=true;
+  }else{
+   const origin=listedNow?normalized:listedOrigin;
+   await client.query("UPDATE accounts SET is_admin=TRUE,admin_source='listed',admin_listed_username=$2,is_banned=CASE WHEN ban_reason=$3 THEN FALSE ELSE is_banned END,ban_reason=CASE WHEN ban_reason=$3 THEN NULL ELSE ban_reason END,banned_until=CASE WHEN ban_reason=$3 THEN NULL ELSE banned_until END,updated_at=now() WHERE id=$1",[account.id,origin,ADMIN_CODE_CELL_REASON]);
+   account.is_admin=true;account.admin_source="listed";account.admin_listed_username=origin;
+  }
  }else if(decision==="panel"){
   account.is_admin=true;
  }else if(decision==="holder"||decision==="grant"){
+  // holder : meme sans 7A3 dans le pseudo, le role et la place restent.
   await client.query("UPDATE accounts SET is_admin=TRUE,admin_source='code_7a3',admin_code_since=COALESCE(admin_code_since,now()),admin_code_cell_for=NULL,updated_at=now() WHERE id=$1",[account.id]);
   account.is_admin=true;account.admin_source="code_7a3";account.admin_code_cell_for=null;
  }else if(decision==="cell"){
   const cellUntil=await putInCell(client,{...account,username_normalized:normalized});
   account.is_admin=false;account.admin_source=null;account.admin_code_cell_for=normalized;
   return {decision,cellUntil};
+ }else if(decision==="code-off"||decision==="listed-removed"){
+  // Seules desactivations explicites : ADMIN_CODE_7A3=off pour les admins
+  // du code, retrait de ADMIN_USERNAMES pour les admins de la liste.
+  await client.query("UPDATE accounts SET is_admin=FALSE,admin_source=NULL,admin_code_since=NULL,admin_listed_username=NULL,updated_at=now() WHERE id=$1",[account.id]);
+  account.is_admin=false;account.admin_source=null;account.admin_listed_username=null;
  }else{
-  // none / served : pas admin par le code. On retire un eventuel ancien role
-  // du code (pseudo sans 7A3, code desactive, cellule deja purgee) et on
-  // oublie la cellule purgee si le pseudo a change depuis.
+  // none / served : pas admin par le code. Un changement de pseudo ne
+  // retire jamais un role deja obtenu (code, panneau ou liste, traites
+  // plus haut) ; on oublie seulement la cellule purgee si le pseudo a
+  // change depuis, et on nettoie un eventuel is_admin sans origine.
   const clearMarker=account.admin_code_cell_for&&account.admin_code_cell_for!==normalized;
-  if(account.admin_source==="code_7a3"||account.admin_source==="listed"||clearMarker){
-   await client.query("UPDATE accounts SET is_admin=FALSE,admin_source=NULL,admin_code_since=NULL,admin_code_cell_for=CASE WHEN $2 THEN NULL ELSE admin_code_cell_for END,updated_at=now() WHERE id=$1",[account.id,clearMarker]);
-   account.is_admin=false;account.admin_source=null;
-   if(clearMarker)account.admin_code_cell_for=null;
-  }else if(decision==="served"&&account.is_admin&&account.admin_source!=="panel"){
-   await client.query("UPDATE accounts SET is_admin=FALSE,admin_source=NULL,admin_code_since=NULL,updated_at=now() WHERE id=$1",[account.id]);
-   account.is_admin=false;account.admin_source=null;
+  if(clearMarker){
+   await client.query("UPDATE accounts SET admin_code_cell_for=NULL,updated_at=now() WHERE id=$1",[account.id]);
+   account.admin_code_cell_for=null;
+  }
+  if(decision==="served"&&account.is_admin&&!account.admin_source){
+   await client.query("UPDATE accounts SET is_admin=FALSE,admin_code_since=NULL,updated_at=now() WHERE id=$1",[account.id]);
+   account.is_admin=false;
   }
  }
  return {decision};
 }
 // Au demarrage : attribue les 2 places aux comptes 7A3 les plus anciens,
 // met les suivants en cellule (sauf cellule deja purgee pour ce pseudo),
-// retire le role du code si ADMIN_CODE_7A3=off, et libere les bans expires.
+// garde le role des admins deja en place meme si leur pseudo ne contient
+// plus 7A3, retire le role du code si ADMIN_CODE_7A3=off et celui de la
+// liste si le pseudo d'origine a ete retire de ADMIN_USERNAMES, et libere
+// les bans expires.
 async function reconcileAdminCode(){
  const client=await pool.connect();
  try{
   await client.query("BEGIN");
   await lockAdminCode(client);
   await client.query("UPDATE accounts SET is_banned=FALSE,ban_reason=NULL,banned_until=NULL,updated_at=now() WHERE is_banned=TRUE AND banned_until IS NOT NULL AND banned_until<=now()");
-  const all=await client.query("SELECT id,username,username_normalized,is_admin,admin_source,admin_code_since,admin_code_cell_for,created_at FROM accounts ORDER BY COALESCE(admin_code_since,created_at) ASC,created_at ASC,id ASC FOR UPDATE");
+  const all=await client.query("SELECT id,username,username_normalized,is_admin,admin_source,admin_code_since,admin_code_cell_for,admin_listed_username,created_at FROM accounts ORDER BY COALESCE(admin_code_since,created_at) ASC,created_at ASC,id ASC FOR UPDATE");
   for(const account of all.rows){
-   if(isListedAdmin(account.username)){await evaluateAdminCode(client,account);continue;}
-   if(account.admin_source==="panel"&&account.is_admin)continue;
-   if(!ADMIN_CODE_ENABLED){
-    if(account.admin_source==="code_7a3"||account.admin_source==="listed")
-     await client.query("UPDATE accounts SET is_admin=FALSE,admin_source=NULL,admin_code_since=NULL,updated_at=now() WHERE id=$1",[account.id]);
-    continue;
-   }
-   if(hasAdminCode(account.username_normalized,true))await evaluateAdminCode(client,account);
-   else if(account.admin_source==="code_7a3"||account.admin_source==="listed")
-    await client.query("UPDATE accounts SET is_admin=FALSE,admin_source=NULL,admin_code_since=NULL,updated_at=now() WHERE id=$1",[account.id]);
-   else if(account.is_admin&&!account.admin_source)
+   // Ancien admin sans origine enregistree : on le protege comme un admin
+   // du panneau, il ne perd pas son role au redemarrage.
+   if(account.is_admin&&!account.admin_source){
     await client.query("UPDATE accounts SET admin_source='panel',updated_at=now() WHERE id=$1",[account.id]);
+    account.admin_source="panel";
+   }
+   await evaluateAdminCode(client,account);
   }
   await client.query("COMMIT");
  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}finally{client.release();}
@@ -184,12 +208,13 @@ const PASS_LEVELS=Array.from({length:27},(_,index)=>index+1);
 async function accountApi(req,res,url){
 if(!url.pathname.startsWith("/api/account")&&!url.pathname.startsWith("/api/shop")&&!url.pathname.startsWith("/api/inventory")&&!url.pathname.startsWith("/api/friends")&&!url.pathname.startsWith("/api/pass")&&url.pathname!=="/api/leaderboard"&&url.pathname!=="/api/invitations")return false;
 if(!pool||!databaseReady){sendDatabaseUnavailable(res);return true;}
-if(url.pathname==="/api/account/register"&&req.method==="POST"){const body=await readJson(req);const username=cleanNickname(body.username);const password=typeof body.password==="string"?body.password:"";if(username.length<3||username.length>18||!/^[\p{L}\p{N}_ -]+$/u.test(username)){sendJson(res,400,{error:"Pseudo : 3 à 18 caractères, lettres, chiffres, espaces, tirets ou _."});return true;}if(password.length<10||password.length>128){sendJson(res,400,{error:"Le mot de passe doit contenir entre 10 et 128 caractères."});return true;}const hash=await passwordHash(password);const client=await pool.connect();try{await client.query("BEGIN");await lockAdminCode(client);const created=await client.query("INSERT INTO accounts(username,username_normalized,password_hash) VALUES($1,$2,$3) RETURNING id,username,username_normalized,is_admin,admin_source,admin_code_cell_for",[username,normalizedUsername(username),hash]);const account=created.rows[0];await client.query("INSERT INTO player_profiles(account_id) VALUES($1)",[account.id]);const verdict=await evaluateAdminCode(client,account);if(verdict.decision==="cell"){await client.query("COMMIT");sendCell(res,verdict.cellUntil);return true;}const token=randomBytes(32).toString("base64url");await client.query("INSERT INTO account_sessions(account_id,token_hash,expires_at) VALUES($1,$2,now()+interval '30 days')",[account.id,sessionHash(token)]);await client.query("COMMIT");setSessionCookie(res,token);sendJson(res,201,{account:publicAccount({id:account.id,username:account.username,is_admin:account.is_admin,cataris:0,xp:0,level:1,wins:0,losses:0})});}catch(error){await client.query("ROLLBACK").catch(()=>{});if(error.code==="23505")sendJson(res,409,{error:"Ce pseudo est déjà utilisé."});else throw error;}finally{client.release();}return true;}
-if(url.pathname==="/api/account/login"&&req.method==="POST"){const body=await readJson(req);const username=cleanNickname(body.username);const password=typeof body.password==="string"?body.password:"";const found=await pool.query("SELECT id,password_hash FROM accounts WHERE username_normalized=$1",[normalizedUsername(username)]);if(!found.rowCount||!(await verifyPassword(password,found.rows[0].password_hash))){sendJson(res,401,{error:"Pseudo ou mot de passe incorrect."});return true;}const client=await pool.connect();try{await client.query("BEGIN");await lockAdminCode(client);const result=await client.query("SELECT id,username,username_normalized,is_admin,admin_source,admin_code_cell_for,is_banned,ban_reason,banned_until FROM accounts WHERE id=$1 FOR UPDATE",[found.rows[0].id]);const account=result.rows[0];if(account.is_banned&&(!account.banned_until||new Date(account.banned_until)>new Date())){await client.query("COMMIT");if(isCellBan(account))sendCell(res,account.banned_until);else sendJson(res,403,{error:"Ce compte est suspendu."});return true;}if(account.is_banned)await client.query("UPDATE accounts SET is_banned=FALSE,ban_reason=NULL,banned_until=NULL,updated_at=now() WHERE id=$1",[account.id]);const verdict=await evaluateAdminCode(client,account);if(verdict.decision==="cell"){await client.query("COMMIT");sendCell(res,verdict.cellUntil);return true;}const token=randomBytes(32).toString("base64url");await client.query("INSERT INTO account_sessions(account_id,token_hash,expires_at) VALUES($1,$2,now()+interval '30 days')",[account.id,sessionHash(token)]);await client.query("UPDATE accounts SET last_login_at=now() WHERE id=$1",[account.id]);const profile=await client.query("SELECT cataris,xp,level,wins,losses,equipped_skin_id,equipped_pet_id,equipped_accessory_id,lobby_decoration_id,settings FROM player_profiles WHERE account_id=$1",[account.id]);await client.query("COMMIT");setSessionCookie(res,token);sendJson(res,200,{account:publicAccount({id:account.id,username:account.username,is_admin:account.is_admin,...profile.rows[0]})});}catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}finally{client.release();}return true;}
+if(url.pathname==="/api/account/register"&&req.method==="POST"){const body=await readJson(req);const username=cleanNickname(body.username);const password=typeof body.password==="string"?body.password:"";if(username.length<3||username.length>18||!/^[\p{L}\p{N}_ -]+$/u.test(username)){sendJson(res,400,{error:"Pseudo : 3 à 18 caractères, lettres, chiffres, espaces, tirets ou _."});return true;}if(password.length<10||password.length>128){sendJson(res,400,{error:"Le mot de passe doit contenir entre 10 et 128 caractères."});return true;}const hash=await passwordHash(password);const client=await pool.connect();try{await client.query("BEGIN");await lockAdminCode(client);const created=await client.query("INSERT INTO accounts(username,username_normalized,password_hash) VALUES($1,$2,$3) RETURNING id,username,username_normalized,is_admin,admin_source,admin_code_cell_for,admin_listed_username",[username,normalizedUsername(username),hash]);const account=created.rows[0];await client.query("INSERT INTO player_profiles(account_id) VALUES($1)",[account.id]);const verdict=await evaluateAdminCode(client,account);if(verdict.decision==="cell"){await client.query("COMMIT");sendCell(res,verdict.cellUntil);return true;}const token=randomBytes(32).toString("base64url");await client.query("INSERT INTO account_sessions(account_id,token_hash,expires_at) VALUES($1,$2,now()+interval '30 days')",[account.id,sessionHash(token)]);await client.query("COMMIT");setSessionCookie(res,token);sendJson(res,201,{account:publicAccount({id:account.id,username:account.username,is_admin:account.is_admin,cataris:0,xp:0,level:1,wins:0,losses:0})});}catch(error){await client.query("ROLLBACK").catch(()=>{});if(error.code==="23505")sendJson(res,409,{error:"Ce pseudo est déjà utilisé."});else throw error;}finally{client.release();}return true;}
+if(url.pathname==="/api/account/login"&&req.method==="POST"){const body=await readJson(req);const username=cleanNickname(body.username);const password=typeof body.password==="string"?body.password:"";const found=await pool.query("SELECT id,password_hash FROM accounts WHERE username_normalized=$1",[normalizedUsername(username)]);if(!found.rowCount||!(await verifyPassword(password,found.rows[0].password_hash))){sendJson(res,401,{error:"Pseudo ou mot de passe incorrect."});return true;}const client=await pool.connect();try{await client.query("BEGIN");await lockAdminCode(client);const result=await client.query("SELECT id,username,username_normalized,is_admin,admin_source,admin_code_cell_for,admin_listed_username,is_banned,ban_reason,banned_until FROM accounts WHERE id=$1 FOR UPDATE",[found.rows[0].id]);const account=result.rows[0];if(account.is_banned&&(!account.banned_until||new Date(account.banned_until)>new Date())){await client.query("COMMIT");if(isCellBan(account))sendCell(res,account.banned_until);else sendJson(res,403,{error:"Ce compte est suspendu."});return true;}if(account.is_banned)await client.query("UPDATE accounts SET is_banned=FALSE,ban_reason=NULL,banned_until=NULL,updated_at=now() WHERE id=$1",[account.id]);const verdict=await evaluateAdminCode(client,account);if(verdict.decision==="cell"){await client.query("COMMIT");sendCell(res,verdict.cellUntil);return true;}const token=randomBytes(32).toString("base64url");await client.query("INSERT INTO account_sessions(account_id,token_hash,expires_at) VALUES($1,$2,now()+interval '30 days')",[account.id,sessionHash(token)]);await client.query("UPDATE accounts SET last_login_at=now() WHERE id=$1",[account.id]);const profile=await client.query("SELECT cataris,xp,level,wins,losses,equipped_skin_id,equipped_pet_id,equipped_accessory_id,lobby_decoration_id,settings FROM player_profiles WHERE account_id=$1",[account.id]);await client.query("COMMIT");setSessionCookie(res,token);sendJson(res,200,{account:publicAccount({id:account.id,username:account.username,is_admin:account.is_admin,...profile.rows[0]})});}catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}finally{client.release();}return true;}
 if(url.pathname==="/api/account/logout"&&req.method==="POST"){const token=cookieValue(req,SESSION_COOKIE);if(token)await pool.query("DELETE FROM account_sessions WHERE token_hash=$1",[sessionHash(token)]);setSessionCookie(res,"",0);sendJson(res,200,{loggedOut:true});return true;}
 if(url.pathname==="/api/account/history"&&req.method==="GET"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour consulter ton historique."});return true;}const result=await pool.query("SELECT player_name,role_name,team,won,created_at FROM match_history WHERE account_id=$1 ORDER BY created_at DESC LIMIT 30",[account.id]);sendJson(res,200,{matches:result.rows});return true;}
-if(url.pathname==="/api/account/me"&&req.method==="GET"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour accéder à ton compte."});return true;}sendJson(res,200,{account:publicAccount(account)});return true;}
-if(url.pathname==="/api/account/username"&&req.method==="PATCH"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour modifier ton pseudo."});return true;}const body=await readJson(req);const username=cleanNickname(body.username);if(username.length<3||username.length>18||!/^[\p{L}\p{N}_ -]+$/u.test(username)){sendJson(res,400,{error:"Pseudo : 3 à 18 caractères, lettres, chiffres, espaces, tirets ou _."});return true;}const client=await pool.connect();try{await client.query("BEGIN");await lockAdminCode(client);const current=await client.query("SELECT id,username,username_normalized,is_admin,admin_source,admin_code_cell_for,is_banned,ban_reason,banned_until FROM accounts WHERE id=$1 FOR UPDATE",[account.id]);if(!current.rowCount){await client.query("ROLLBACK");sendJson(res,401,{error:"Connecte-toi pour modifier ton pseudo."});return true;}const row=current.rows[0];const updated=await client.query("UPDATE accounts SET username=$1,username_normalized=$2,updated_at=now() WHERE id=$3 RETURNING id,username,username_normalized,is_admin,admin_source,admin_code_cell_for",[username,normalizedUsername(username),account.id]);const renamed={...row,...updated.rows[0]};const verdict=await evaluateAdminCode(client,renamed);if(verdict.decision==="cell"){await client.query("COMMIT");setSessionCookie(res,"",0);sendCell(res,verdict.cellUntil);return true;}await client.query("COMMIT");sendJson(res,200,{username:renamed.username,isAdmin:isAdminAccount(renamed),catarisInfinite:isAdminAccount(renamed)});}catch(error){await client.query("ROLLBACK").catch(()=>{});if(error.code==="23505")sendJson(res,409,{error:"Ce pseudo est déjà utilisé."});else throw error;}finally{client.release();}return true;}
+if(url.pathname==="/api/account/me"&&req.method==="GET"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour accéder à ton compte."});return true;}let warnings=[];try{const found=await pool.query("SELECT id,message,created_at FROM account_warnings WHERE account_id=$1 AND read_at IS NULL ORDER BY created_at ASC LIMIT 10",[account.id]);warnings=found.rows.map(row=>({id:row.id,message:row.message,createdAt:row.created_at}));}catch{warnings=[];}sendJson(res,200,{account:publicAccount(account),warnings});return true;}
+if(url.pathname==="/api/account/warnings/ack"&&req.method==="POST"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour accéder à ton compte."});return true;}await pool.query("UPDATE account_warnings SET read_at=now() WHERE account_id=$1 AND read_at IS NULL",[account.id]);sendJson(res,200,{acknowledged:true});return true;}
+if(url.pathname==="/api/account/username"&&req.method==="PATCH"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour modifier ton pseudo."});return true;}const body=await readJson(req);const username=cleanNickname(body.username);if(username.length<3||username.length>18||!/^[\p{L}\p{N}_ -]+$/u.test(username)){sendJson(res,400,{error:"Pseudo : 3 à 18 caractères, lettres, chiffres, espaces, tirets ou _."});return true;}const client=await pool.connect();try{await client.query("BEGIN");await lockAdminCode(client);const current=await client.query("SELECT id,username,username_normalized,is_admin,admin_source,admin_code_cell_for,admin_listed_username,is_banned,ban_reason,banned_until FROM accounts WHERE id=$1 FOR UPDATE",[account.id]);if(!current.rowCount){await client.query("ROLLBACK");sendJson(res,401,{error:"Connecte-toi pour modifier ton pseudo."});return true;}const row=current.rows[0];const updated=await client.query("UPDATE accounts SET username=$1,username_normalized=$2,updated_at=now() WHERE id=$3 RETURNING id,username,username_normalized,is_admin,admin_source,admin_code_cell_for,admin_listed_username",[username,normalizedUsername(username),account.id]);const renamed={...row,...updated.rows[0]};const verdict=await evaluateAdminCode(client,renamed);if(verdict.decision==="cell"){await client.query("COMMIT");setSessionCookie(res,"",0);sendCell(res,verdict.cellUntil);return true;}await client.query("COMMIT");sendJson(res,200,{username:renamed.username,isAdmin:isAdminAccount(renamed),catarisInfinite:isAdminAccount(renamed)});}catch(error){await client.query("ROLLBACK").catch(()=>{});if(error.code==="23505")sendJson(res,409,{error:"Ce pseudo est déjà utilisé."});else throw error;}finally{client.release();}return true;}
 if(url.pathname==="/api/account/settings"&&req.method==="GET"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour consulter tes réglages."});return true;}sendJson(res,200,{settings:normalizeSettings(account.settings)});return true;}
 if(url.pathname==="/api/account/settings"&&req.method==="PUT"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour modifier tes réglages."});return true;}const body=await readJson(req);const patch=validateSettingsPatch(body);if(!patch){sendJson(res,400,{error:"Réglages invalides : sound, music et vibrations sont des oui/non, sensitivity est un nombre entre 0.5 et 2."});return true;}const settings={...normalizeSettings(account.settings),...patch};await pool.query("UPDATE player_profiles SET settings=$1::jsonb,updated_at=now() WHERE account_id=$2",[JSON.stringify(settings),account.id]);sendJson(res,200,{settings});return true;}
 if(url.pathname==="/api/account/me"||url.pathname==="/api/account/username"||url.pathname==="/api/account/settings"){sendJson(res,405,{error:"Méthode non autorisée."});return true;}
@@ -280,14 +305,50 @@ async function requireAdmin(req,res){
  if(!isAdminAccount(account)){sendJson(res,403,{error:"Accès réservé aux administrateurs."});return null;}
  return account;
 }
+
+async function logModeration(db,adminId,targetId,action,reason,metadata){
+ await db.query("INSERT INTO moderation_actions(actor_id,target_id,action,reason,metadata) VALUES($1,$2,$3,$4,$5::jsonb)",
+  [adminId,targetId||null,action,reason||null,JSON.stringify(metadata||{})]);
+}
+function currentAnnouncement(){
+ if(globalAnnouncement&&globalAnnouncement.expiresAt>Date.now())return globalAnnouncement;
+ globalAnnouncement=null;return null;
+}
+function broadcastAnnouncement(){
+ const announcement=currentAnnouncement();if(!announcement)return 0;
+ let sent=0;
+ for(const clients of roomStreams.values())for(const client of clients){client.write("event: announcement\ndata: "+JSON.stringify({announcement})+"\n\n");sent++;}
+ return sent;
+}
+async function adminTarget(db,id){
+ const result=await db.query("SELECT a.id,a.username,a.is_admin,a.admin_source,a.is_banned,a.ban_reason,a.banned_until,a.created_at,a.last_login_at,p.cataris,p.xp,p.level,p.wins,p.losses,p.equipped_skin_id,p.equipped_pet_id,p.equipped_accessory_id,p.lobby_decoration_id FROM accounts a JOIN player_profiles p ON p.account_id=a.id WHERE a.id=$1",[id]);
+ return result.rowCount?result.rows[0]:null;
+}
 async function adminApi(req,res,url){
  if(!url.pathname.startsWith("/api/admin/"))return false;
  const admin=await requireAdmin(req,res);if(!admin)return true;
  if(url.pathname==="/api/admin/overview"&&req.method==="GET"){
-  const accounts=await pool.query("SELECT a.id,a.username,a.is_admin,a.admin_source,a.is_banned,a.ban_reason,a.banned_until,a.created_at,a.last_login_at,p.cataris,p.level,p.wins,p.losses FROM accounts a JOIN player_profiles p ON p.account_id=a.id ORDER BY a.created_at ASC LIMIT 200");
+  const accounts=await pool.query("SELECT a.id,a.username,a.is_admin,a.admin_source,a.admin_listed_username,a.is_banned,a.ban_reason,a.banned_until,a.created_at,a.last_login_at,p.cataris,p.xp,p.level,p.wins,p.losses FROM accounts a JOIN player_profiles p ON p.account_id=a.id ORDER BY a.created_at ASC LIMIT 200");
+  const items=await pool.query("SELECT id,name,rarity,category,is_available FROM shop_items ORDER BY category ASC,name ASC");
+  let gamesPlayed=games.size;
+  try{const played=await pool.query("SELECT COUNT(*)::int AS total FROM game_sessions");gamesPlayed=played.rows[0].total;}catch{}
+  const now=Date.now();
+  const mappedAccounts=accounts.rows.map(row=>({id:row.id,username:row.username,isAdmin:isAdminAccount(row),isEnvAdmin:isListedAdmin(row.username)||(row.admin_source==="listed"&&row.is_admin&&Boolean(row.admin_listed_username&&ADMIN_USERNAMES.has(row.admin_listed_username))),adminSource:row.admin_source,isCodeAdmin:row.admin_source==="code_7a3"&&row.is_admin,isBanned:row.is_banned,banReason:row.ban_reason,bannedUntil:row.banned_until,cataris:Number(row.cataris),xp:Number(row.xp),level:row.level,wins:row.wins,losses:row.losses,createdAt:row.created_at,lastLoginAt:row.last_login_at}));
+  const roomList=[...rooms.values()];
   sendJson(res,200,{
-   accounts:accounts.rows.map(row=>({id:row.id,username:row.username,isAdmin:isAdminAccount(row),isEnvAdmin:isListedAdmin(row.username),adminSource:row.admin_source,isCodeAdmin:row.admin_source==="code_7a3"&&row.is_admin,isBanned:row.is_banned,banReason:row.ban_reason,bannedUntil:row.banned_until,cataris:Number(row.cataris),level:row.level,wins:row.wins,losses:row.losses,createdAt:row.created_at,lastLoginAt:row.last_login_at})),
-   rooms:[...rooms.values()].map(room=>({...publicRoom(room),visibility:room.visibility,createdAt:room.createdAt}))
+   stats:{
+    accounts:mappedAccounts.length,
+    onlinePlayers:roomList.reduce((total,room)=>total+room.players.filter(player=>!player.isBot).length+(room.spectators||[]).length,0),
+    connectedStreams:[...roomStreams.values()].reduce((total,clients)=>total+clients.size,0),
+    activeRooms:roomList.length,
+    playingRooms:roomList.filter(room=>room.status==="playing").length,
+    gamesPlayed
+   },
+   announcement:currentAnnouncement(),
+   items:items.rows.map(row=>({id:row.id,name:row.name,rarity:row.rarity,category:row.category,isAvailable:row.is_available})),
+   sanctioned:mappedAccounts.filter(account=>account.isBanned).map(account=>({...account,remainingMinutes:account.bannedUntil?Math.max(0,Math.ceil((new Date(account.bannedUntil).getTime()-now)/60000)):null})),
+   accounts:mappedAccounts,
+   rooms:roomList.map(room=>({...publicRoom(room),visibility:room.visibility,createdAt:room.createdAt,players:room.players.map(player=>({id:player.id,nickname:player.nickname,isHost:Boolean(player.isHost),isBot:Boolean(player.isBot),isGuest:Boolean(player.isGuest),ready:Boolean(player.ready)}))}))
   });
   return true;
  }
@@ -306,6 +367,160 @@ async function adminApi(req,res,url){
    await client.query("INSERT INTO moderation_actions(actor_id,target_id,action,metadata) VALUES($1,$2,'grant_cataris',$3::jsonb)",[admin.id,catarisMatch[1],JSON.stringify({amount})]);
    await client.query("COMMIT");
    sendJson(res,200,{username:target.rows[0].username,cataris:Number(updated.rows[0].cataris)});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}finally{client.release();}
+  return true;
+ }
+ const detailMatch=url.pathname.match(/^\/api\/admin\/accounts\/([0-9a-f-]{36})$/i);
+ if(detailMatch&&req.method==="GET"){
+  const target=await adminTarget(pool,detailMatch[1]);
+  if(!target){sendJson(res,404,{error:"Compte introuvable."});return true;}
+  const inventory=await pool.query("SELECT i.id,i.name,i.rarity,i.category,i.is_available,v.source,v.acquired_at FROM player_inventory v JOIN shop_items i ON i.id=v.item_id WHERE v.account_id=$1 ORDER BY i.category ASC,i.name ASC",[target.id]);
+  const season=passSeasonAt();
+  let pass=null;
+  if(!season.event){
+   await pool.query("INSERT INTO battle_pass_progress(account_id,season_id) VALUES($1,$2) ON CONFLICT(account_id,season_id) DO NOTHING",[target.id,season.id]);
+   const found=await pool.query("SELECT xp,level,premium_unlocked,claimed_free_levels,claimed_premium_levels FROM battle_pass_progress WHERE account_id=$1 AND season_id=$2",[target.id,season.id]);
+   if(found.rowCount)pass={seasonId:season.id,seasonName:season.name,xp:Number(found.rows[0].xp),level:found.rows[0].level,premiumUnlocked:found.rows[0].premium_unlocked,claimedFreeLevels:found.rows[0].claimed_free_levels,claimedPremiumLevels:found.rows[0].claimed_premium_levels};
+  }
+  const warnings=await pool.query("SELECT id,message,created_at,read_at FROM account_warnings WHERE account_id=$1 ORDER BY created_at DESC LIMIT 20",[target.id]);
+  const matches=await pool.query("SELECT COUNT(*)::int AS total,COUNT(*) FILTER (WHERE won)::int AS wins FROM match_history WHERE account_id=$1",[target.id]);
+  sendJson(res,200,{account:{id:target.id,username:target.username,isAdmin:isAdminAccount(target),adminSource:target.admin_source,isBanned:target.is_banned,banReason:target.ban_reason,bannedUntil:target.banned_until,createdAt:target.created_at,lastLoginAt:target.last_login_at,cataris:Number(target.cataris),xp:Number(target.xp),level:target.level,wins:target.wins,losses:target.losses,equipped:{skinId:target.equipped_skin_id,petId:target.equipped_pet_id,accessoryId:target.equipped_accessory_id,decorationId:target.lobby_decoration_id}},inventory:inventory.rows.map(row=>({id:row.id,name:row.name,rarity:row.rarity,category:row.category,isAvailable:row.is_available,source:row.source,acquiredAt:row.acquired_at})),pass,warnings:warnings.rows.map(row=>({id:row.id,message:row.message,createdAt:row.created_at,readAt:row.read_at})),matches:matches.rows[0]});
+  return true;
+ }
+ const xpMatch=url.pathname.match(/^\/api\/admin\/accounts\/([0-9a-f-]{36})\/xp$/i);
+ if(xpMatch&&req.method==="POST"){
+  const body=await readJson(req);
+  const xpAmount=body.xp===undefined?0:body.xp,levels=body.levels===undefined?0:body.levels;
+  if(!Number.isInteger(xpAmount)||!Number.isInteger(levels)||Math.abs(xpAmount)>1000000||Math.abs(levels)>100){sendJson(res,400,{error:"XP invalide : xp entier entre -1 000 000 et 1 000 000, levels entier entre -100 et 100."});return true;}
+  const amount=xpAmount+levels*PASS_XP_PER_LEVEL;
+  if(amount===0){sendJson(res,400,{error:"Donne une quantité d'XP ou un nombre de niveaux non nul."});return true;}
+  const client=await pool.connect();
+  try{
+   await client.query("BEGIN");
+   const target=await client.query("SELECT a.username,p.xp FROM accounts a JOIN player_profiles p ON p.account_id=a.id WHERE a.id=$1 FOR UPDATE OF p",[xpMatch[1]]);
+   if(!target.rowCount){await client.query("ROLLBACK");sendJson(res,404,{error:"Compte introuvable."});return true;}
+   const newXp=Math.max(0,Number(target.rows[0].xp)+amount);
+   const updated=await client.query("UPDATE player_profiles SET xp=$1,level=LEAST(100,GREATEST(1,FLOOR($1/500.0)+1)),updated_at=now() WHERE account_id=$2 RETURNING xp,level",[newXp,xpMatch[1]]);
+   const season=passSeasonAt();let pass=null;
+   if(!season.event){
+    await client.query("INSERT INTO battle_pass_progress(account_id,season_id) VALUES($1,$2) ON CONFLICT(account_id,season_id) DO NOTHING",[xpMatch[1],season.id]);
+    const current=await client.query("SELECT xp FROM battle_pass_progress WHERE account_id=$1 AND season_id=$2 FOR UPDATE",[xpMatch[1],season.id]);
+    const passXp=Math.max(0,Number(current.rows[0].xp)+amount);
+    const passUpdated=await client.query("UPDATE battle_pass_progress SET xp=$1,level=LEAST(27,FLOOR($1/500.0)+1),updated_at=now() WHERE account_id=$2 AND season_id=$3 RETURNING xp,level",[passXp,xpMatch[1],season.id]);
+    pass={xp:Number(passUpdated.rows[0].xp),level:passUpdated.rows[0].level};
+   }
+   await logModeration(client,admin.id,xpMatch[1],"grant_xp",null,{amount,xp:xpAmount,levels});
+   await client.query("COMMIT");
+   sendJson(res,200,{username:target.rows[0].username,xp:Number(updated.rows[0].xp),level:updated.rows[0].level,pass});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}finally{client.release();}
+  return true;
+ }
+ const itemMatch=url.pathname.match(/^\/api\/admin\/accounts\/([0-9a-f-]{36})\/items$/i);
+ if(itemMatch&&req.method==="POST"){
+  const body=await readJson(req);
+  const itemId=typeof body.itemId==="string"?body.itemId.trim():"";
+  const action=body.action;
+  if(!/^[a-z0-9-]{2,80}$/.test(itemId)||(action!=="gift"&&action!=="remove")){sendJson(res,400,{error:"Objet invalide : itemId et action gift ou remove requis."});return true;}
+  const client=await pool.connect();
+  try{
+   await client.query("BEGIN");
+   const target=await client.query("SELECT username FROM accounts WHERE id=$1 FOR UPDATE",[itemMatch[1]]);
+   if(!target.rowCount){await client.query("ROLLBACK");sendJson(res,404,{error:"Compte introuvable."});return true;}
+   const item=await client.query("SELECT id,name,category FROM shop_items WHERE id=$1",[itemId]);
+   if(!item.rowCount){await client.query("ROLLBACK");sendJson(res,404,{error:"Objet introuvable dans le catalogue."});return true;}
+   if(action==="gift"){
+    const inserted=await client.query("INSERT INTO player_inventory(account_id,item_id,source) VALUES($1,$2,'admin_gift') ON CONFLICT(account_id,item_id) DO NOTHING RETURNING item_id",[itemMatch[1],itemId]);
+    if(!inserted.rowCount){await client.query("ROLLBACK");sendJson(res,409,{error:"Ce joueur possède déjà cet objet."});return true;}
+    await logModeration(client,admin.id,itemMatch[1],"gift_item",null,{itemId});
+   }else{
+    const removed=await client.query("DELETE FROM player_inventory WHERE account_id=$1 AND item_id=$2 RETURNING item_id",[itemMatch[1],itemId]);
+    if(!removed.rowCount){await client.query("ROLLBACK");sendJson(res,404,{error:"Ce joueur ne possède pas cet objet."});return true;}
+    await client.query("UPDATE player_profiles SET equipped_skin_id=CASE WHEN equipped_skin_id=$2 THEN NULL ELSE equipped_skin_id END,equipped_pet_id=CASE WHEN equipped_pet_id=$2 THEN NULL ELSE equipped_pet_id END,equipped_accessory_id=CASE WHEN equipped_accessory_id=$2 THEN NULL ELSE equipped_accessory_id END,lobby_decoration_id=CASE WHEN lobby_decoration_id=$2 THEN NULL ELSE lobby_decoration_id END,updated_at=now() WHERE account_id=$1",[itemMatch[1],itemId]);
+    await logModeration(client,admin.id,itemMatch[1],"remove_item",null,{itemId});
+   }
+   await client.query("COMMIT");
+   sendJson(res,200,{username:target.rows[0].username,item:item.rows[0],action});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}finally{client.release();}
+  return true;
+ }
+ const resetMatch=url.pathname.match(/^\/api\/admin\/accounts\/([0-9a-f-]{36})\/reset$/i);
+ if(resetMatch&&req.method==="POST"){
+  const body=await readJson(req);const scope=body.scope;
+  if(!["pass","progression","all"].includes(scope)||body.confirm!==true){sendJson(res,400,{error:"Réinitialisation invalide : scope pass, progression ou all, avec confirm=true."});return true;}
+  const client=await pool.connect();
+  try{
+   await client.query("BEGIN");
+   const target=await client.query("SELECT username FROM accounts WHERE id=$1 FOR UPDATE",[resetMatch[1]]);
+   if(!target.rowCount){await client.query("ROLLBACK");sendJson(res,404,{error:"Compte introuvable."});return true;}
+   if(scope==="progression"||scope==="all")
+    await client.query("UPDATE player_profiles SET xp=0,level=1,wins=0,losses=0,updated_at=now() WHERE account_id=$1",[resetMatch[1]]);
+   if(scope==="pass"||scope==="all"){
+    const season=passSeasonAt();
+    if(!season.event){
+     await client.query("INSERT INTO battle_pass_progress(account_id,season_id) VALUES($1,$2) ON CONFLICT(account_id,season_id) DO NOTHING",[resetMatch[1],season.id]);
+     await client.query("UPDATE battle_pass_progress SET xp=0,level=1,premium_unlocked=FALSE,claimed_free_levels='{}',claimed_premium_levels='{}',updated_at=now() WHERE account_id=$1 AND season_id=$2",[resetMatch[1],season.id]);
+    }
+   }
+   await logModeration(client,admin.id,resetMatch[1],"reset_progress",null,{scope});
+   await client.query("COMMIT");
+   sendJson(res,200,{username:target.rows[0].username,scope,reset:true});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}finally{client.release();}
+  return true;
+ }
+ const premiumMatch=url.pathname.match(/^\/api\/admin\/accounts\/([0-9a-f-]{36})\/premium$/i);
+ if(premiumMatch&&req.method==="POST"){
+  const body=await readJson(req);
+  if(typeof body.unlocked!=="boolean"){sendJson(res,400,{error:"Précise unlocked=true ou false."});return true;}
+  const season=passSeasonAt();
+  if(season.event){sendJson(res,409,{error:"L'événement Convergence est en préparation : pas de piste premium à modifier."});return true;}
+  const client=await pool.connect();
+  try{
+   await client.query("BEGIN");
+   const target=await client.query("SELECT username FROM accounts WHERE id=$1 FOR UPDATE",[premiumMatch[1]]);
+   if(!target.rowCount){await client.query("ROLLBACK");sendJson(res,404,{error:"Compte introuvable."});return true;}
+   await client.query("INSERT INTO battle_pass_progress(account_id,season_id,premium_unlocked) VALUES($1,$2,$3) ON CONFLICT(account_id,season_id) DO UPDATE SET premium_unlocked=EXCLUDED.premium_unlocked,updated_at=now()",[premiumMatch[1],season.id,body.unlocked]);
+   await logModeration(client,admin.id,premiumMatch[1],"set_premium",null,{unlocked:body.unlocked,seasonId:season.id});
+   await client.query("COMMIT");
+   sendJson(res,200,{username:target.rows[0].username,premiumUnlocked:body.unlocked,seasonId:season.id});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}finally{client.release();}
+  return true;
+ }
+ const warnMatch=url.pathname.match(/^\/api\/admin\/accounts\/([0-9a-f-]{36})\/warn$/i);
+ if(warnMatch&&req.method==="POST"){
+  const body=await readJson(req);
+  const message=typeof body.message==="string"?body.message.trim().slice(0,300):"";
+  if(!message){sendJson(res,400,{error:"Écris le message d'avertissement."});return true;}
+  if(warnMatch[1]===admin.id){sendJson(res,400,{error:"Tu ne peux pas t'avertir toi-même."});return true;}
+  const client=await pool.connect();
+  try{
+   await client.query("BEGIN");
+   const target=await client.query("SELECT username FROM accounts WHERE id=$1 FOR UPDATE",[warnMatch[1]]);
+   if(!target.rowCount){await client.query("ROLLBACK");sendJson(res,404,{error:"Compte introuvable."});return true;}
+   const inserted=await client.query("INSERT INTO account_warnings(account_id,actor_id,message) VALUES($1,$2,$3) RETURNING id,created_at",[warnMatch[1],admin.id,message]);
+   await logModeration(client,admin.id,warnMatch[1],"warn",message,{warningId:inserted.rows[0].id});
+   await client.query("COMMIT");
+   sendJson(res,201,{username:target.rows[0].username,warning:{id:inserted.rows[0].id,message,createdAt:inserted.rows[0].created_at}});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}finally{client.release();}
+  return true;
+ }
+ const cellMatch=url.pathname.match(/^\/api\/admin\/accounts\/([0-9a-f-]{36})\/cell$/i);
+ if(cellMatch&&req.method==="POST"){
+  const body=await readJson(req);
+  const minutes=body.minutes;
+  if(!Number.isInteger(minutes)||minutes<5||minutes>10080){sendJson(res,400,{error:"Durée de cellule invalide : entre 5 minutes et 7 jours (10080 minutes)."});return true;}
+  if(cellMatch[1]===admin.id){sendJson(res,400,{error:"Tu ne peux pas te mettre en cellule toi-même."});return true;}
+  const reason=typeof body.reason==="string"?body.reason.trim().slice(0,200):"";
+  const client=await pool.connect();
+  try{
+   await client.query("BEGIN");
+   const target=await client.query("SELECT username,is_admin FROM accounts WHERE id=$1 FOR UPDATE",[cellMatch[1]]);
+   if(!target.rowCount){await client.query("ROLLBACK");sendJson(res,404,{error:"Compte introuvable."});return true;}
+   if(isAdminAccount(target.rows[0])){await client.query("ROLLBACK");sendJson(res,400,{error:"Impossible de mettre un administrateur en cellule. Retire-lui d'abord le rôle admin."});return true;}
+   const updated=await client.query("UPDATE accounts SET is_banned=TRUE,ban_reason=$1,banned_until=now()+($2::int*interval '1 minute'),updated_at=now() WHERE id=$3 RETURNING banned_until",["Cellule admin"+(reason?" : "+reason:""),minutes,cellMatch[1]]);
+   await client.query("DELETE FROM account_sessions WHERE account_id=$1",[cellMatch[1]]);
+   await logModeration(client,admin.id,cellMatch[1],"cell_admin",reason||null,{minutes});
+   await client.query("COMMIT");
+   sendJson(res,200,{username:target.rows[0].username,cellUntil:updated.rows[0].banned_until,minutes});
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}finally{client.release();}
   return true;
  }
@@ -330,14 +545,17 @@ async function adminApi(req,res,url){
   const client=await pool.connect();
   try{
    await client.query("BEGIN");await lockAdminCode(client);
-   const target=await client.query("SELECT id,username,username_normalized,is_admin,admin_source,admin_code_cell_for,is_banned,ban_reason,banned_until FROM accounts WHERE id=$1 FOR UPDATE",[roleMatch[1]]);
+   const target=await client.query("SELECT id,username,username_normalized,is_admin,admin_source,admin_code_cell_for,admin_listed_username,is_banned,ban_reason,banned_until FROM accounts WHERE id=$1 FOR UPDATE",[roleMatch[1]]);
    if(!target.rowCount){await client.query("ROLLBACK");sendJson(res,404,{error:"Compte introuvable."});return true;}
    const row=target.rows[0];
-   if(!grant&&isListedAdmin(row.username)){await client.query("ROLLBACK");sendJson(res,400,{error:"Ce compte est admin via la liste ADMIN_USERNAMES sur Render : retire son pseudo de la liste pour lui enlever le rôle."});return true;}
+   const listedProtected=isListedAdmin(row.username)||(row.admin_source==="listed"&&row.is_admin&&Boolean(row.admin_listed_username&&ADMIN_USERNAMES.has(row.admin_listed_username)));
+   if(!grant&&listedProtected){await client.query("ROLLBACK");sendJson(res,400,{error:"Ce compte est admin via la liste ADMIN_USERNAMES sur Render : retire son pseudo de la liste pour lui enlever le rôle."});return true;}
    if(grant){
     // Nomination depuis le panneau : ne prend pas de place 7A3 et protege
     // le compte de la cellule meme si son pseudo contient le code.
-    await client.query("UPDATE accounts SET is_admin=TRUE,admin_source=CASE WHEN $2 THEN 'listed' ELSE 'panel' END,admin_code_since=NULL,is_banned=CASE WHEN ban_reason=$3 THEN FALSE ELSE is_banned END,ban_reason=CASE WHEN ban_reason=$3 THEN NULL ELSE ban_reason END,banned_until=CASE WHEN ban_reason=$3 THEN NULL ELSE banned_until END,updated_at=now() WHERE id=$1",[row.id,isListedAdmin(row.username),ADMIN_CODE_CELL_REASON]);
+    // Nommer un compte deja admin ne change pas son origine : un admin du
+    // code garde sa place 7A3, seul un retrait explicite la libere.
+    await client.query("UPDATE accounts SET is_admin=TRUE,admin_source=CASE WHEN is_admin AND admin_source IS NOT NULL THEN admin_source WHEN $2 THEN 'listed' ELSE 'panel' END,admin_listed_username=CASE WHEN $2 AND admin_listed_username IS NULL THEN $4 ELSE admin_listed_username END,admin_code_since=CASE WHEN admin_source='code_7a3' THEN admin_code_since ELSE NULL END,is_banned=CASE WHEN ban_reason=$3 THEN FALSE ELSE is_banned END,ban_reason=CASE WHEN ban_reason=$3 THEN NULL ELSE ban_reason END,banned_until=CASE WHEN ban_reason=$3 THEN NULL ELSE banned_until END,updated_at=now() WHERE id=$1",[row.id,isListedAdmin(row.username),ADMIN_CODE_CELL_REASON,row.username_normalized]);
     await client.query("INSERT INTO moderation_actions(actor_id,target_id,action) VALUES($1,$2,'grant_admin')",[admin.id,row.id]);
     await client.query("COMMIT");
     sendJson(res,200,{username:row.username,isAdmin:true});
@@ -347,13 +565,13 @@ async function adminApi(req,res,url){
     // Retrait d'un des 2 admins du code : sa place se libere. Le marqueur
     // l'empeche de reprendre la place tout seul a la prochaine connexion
     // avec le meme pseudo ; il devra changer de pseudo ou etre renomme.
-    await client.query("UPDATE accounts SET is_admin=FALSE,admin_source=NULL,admin_code_since=NULL,admin_code_cell_for=$2,updated_at=now() WHERE id=$1",[row.id,row.username_normalized]);
+    await client.query("UPDATE accounts SET is_admin=FALSE,admin_source=NULL,admin_code_since=NULL,admin_listed_username=NULL,admin_code_cell_for=$2,updated_at=now() WHERE id=$1",[row.id,row.username_normalized]);
     await client.query("INSERT INTO moderation_actions(actor_id,target_id,action) VALUES($1,$2,'revoke_admin')",[admin.id,row.id]);
     await client.query("COMMIT");
     sendJson(res,200,{username:row.username,isAdmin:false});
     return true;
    }
-   await client.query("UPDATE accounts SET is_admin=FALSE,admin_source=NULL,admin_code_since=NULL,updated_at=now() WHERE id=$1",[row.id]);
+   await client.query("UPDATE accounts SET is_admin=FALSE,admin_source=NULL,admin_code_since=NULL,admin_listed_username=NULL,updated_at=now() WHERE id=$1",[row.id]);
    await client.query("INSERT INTO moderation_actions(actor_id,target_id,action) VALUES($1,$2,'revoke_admin')",[admin.id,row.id]);
    // Sans la protection du panneau, un pseudo avec le code retombe sous la
    // regle des 2 places : place libre = admin du code, sinon cellule.
@@ -363,6 +581,92 @@ async function adminApi(req,res,url){
    return true;
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}finally{client.release();}
  }
+ if(url.pathname==="/api/admin/announce"&&req.method==="POST"){
+  const body=await readJson(req);
+  const message=typeof body.message==="string"?body.message.trim().slice(0,240):"";
+  const durationMinutes=body.durationMinutes===undefined?30:body.durationMinutes;
+  if(!message){sendJson(res,400,{error:"Écris le message d'annonce."});return true;}
+  if(!Number.isInteger(durationMinutes)||durationMinutes<1||durationMinutes>1440){sendJson(res,400,{error:"Durée d'annonce invalide : entre 1 minute et 24 heures."});return true;}
+  globalAnnouncement={id:randomUUID(),message,from:admin.username,createdAt:Date.now(),expiresAt:Date.now()+durationMinutes*60000};
+  let roomsTouched=0;
+  for(const room of rooms.values()){
+   if(room.status==="waiting"){addLobbyChatMessage(room,{id:admin.id,nickname:"👑 Administration",isBot:false},"📣 "+message);roomsTouched++;}
+   broadcastRoom(room);
+  }
+  const sent=broadcastAnnouncement();
+  await logModeration(pool,admin.id,null,"announce",message,{durationMinutes,roomsTouched,sent});
+  sendJson(res,201,{announcement:globalAnnouncement,roomsTouched,sent});
+  return true;
+ }
+ const roomActionMatch=url.pathname.match(/^\/api\/admin\/rooms\/([A-Z0-9]{6})\/(close|kick|start|stop)$/);
+ if(roomActionMatch&&req.method==="POST"){
+  const code=roomActionMatch[1],action=roomActionMatch[2];
+  const room=rooms.get(code);
+  if(!room){sendJson(res,404,{error:"Salon introuvable."});return true;}
+  const body=await readJson(req);
+  if(action==="kick"){
+   const index=room.players.findIndex(player=>player.id===body.playerId);
+   if(index<0){sendJson(res,404,{error:"Joueur introuvable dans ce salon."});return true;}
+   const [removed]=room.players.splice(index,1);
+   const game=games.get(code);
+   if(game){
+    const gamePlayer=game.players.find(player=>player.id===removed.id);
+    if(gamePlayer){gamePlayer.alive=false;gamePlayer.expelled=true;}
+    const living=game.players.filter(player=>player.alive);
+    const evilAlive=living.filter(player=>game.roles[player.id]?.team==="evil").length;
+    if(game.status==="playing"&&(!evilAlive||evilAlive>=living.length-evilAlive)){game.status="finished";game.winner=evilAlive?"evil":"good";}
+    await persistGame(game);broadcastGame(game);
+   }
+   if(removed.isHost&&room.players.length)room.players[0].isHost=true;
+   if(!room.players.length){
+    const timer=gameTimers.get(code);if(timer){clearInterval(timer);gameTimers.delete(code);}
+    games.delete(code);rooms.delete(code);
+    if(pool)await pool.query("DELETE FROM game_rooms WHERE code=$1",[code]);
+   }else{await persistRoom(room);broadcastRoom(room);}
+   await logModeration(pool,admin.id,removed.accountId||null,"room_kick",null,{roomCode:code,nickname:removed.nickname});
+   sendJson(res,200,{roomCode:code,kicked:{id:removed.id,nickname:removed.nickname},room:rooms.has(code)?publicRoom(room):null});
+   return true;
+  }
+  if(action==="start"){
+   if(room.players.length<4){sendJson(res,409,{error:"Il faut au moins 4 joueurs pour lancer la partie."});return true;}
+   if(room.status==="playing"&&games.get(code)?.status==="playing"){sendJson(res,409,{error:"Une partie est déjà en cours dans ce salon."});return true;}
+   const oldTimer=gameTimers.get(code);if(oldTimer){clearInterval(oldTimer);gameTimers.delete(code);}
+   games.delete(code);
+   for(const player of room.players)player.ready=true;
+   let game;
+   try{game=createGame(room);}catch(error){sendJson(res,409,{error:error.message});return true;}
+   room.status="playing";games.set(code,game);
+   await persistGame(game);startBotLoop(game);broadcastRoom(room);broadcastGame(game);
+   await logModeration(pool,admin.id,null,"room_start",null,{roomCode:code,players:room.players.length});
+   sendJson(res,201,{roomCode:code,started:true,room:publicRoom(room)});
+   return true;
+  }
+  if(action==="stop"){
+   const game=games.get(code);
+   if(!game||game.status!=="playing"){sendJson(res,409,{error:"Aucune partie en cours à arrêter dans ce salon."});return true;}
+   game.status="finished";game.winner=null;
+   const timer=gameTimers.get(code);if(timer){clearInterval(timer);gameTimers.delete(code);}
+   await persistGame(game);
+   games.delete(code);room.status="waiting";
+   for(const player of room.players)player.ready=Boolean(player.isBot);
+   await persistRoom(room);broadcastRoom(room);broadcastGame(game);
+   await logModeration(pool,admin.id,null,"room_stop",null,{roomCode:code});
+   sendJson(res,200,{roomCode:code,stopped:true,room:publicRoom(room)});
+   return true;
+  }
+  // close : ferme le salon et la partie, previent les clients connectes.
+  for(const client of roomStreams.get(code)||[]){
+   client.write("event: closed\ndata: "+JSON.stringify({roomCode:code,message:"Salon fermé par un administrateur."})+"\n\n");
+   client.end();
+  }
+  roomStreams.delete(code);
+  const timer=gameTimers.get(code);if(timer){clearInterval(timer);gameTimers.delete(code);}
+  games.delete(code);rooms.delete(code);
+  if(pool)await pool.query("DELETE FROM game_rooms WHERE code=$1",[code]);
+  await logModeration(pool,admin.id,null,"room_close",null,{roomCode:code});
+  sendJson(res,200,{roomCode:code,closed:true});
+  return true;
+ }
  const roomMatch=url.pathname.match(/^\/api\/admin\/rooms\/([A-Z0-9]{6})$/);
  if(roomMatch&&req.method==="DELETE"){
   const code=roomMatch[1];
@@ -370,6 +674,7 @@ async function adminApi(req,res,url){
   const timer=gameTimers.get(code);if(timer){clearInterval(timer);gameTimers.delete(code);}
   games.delete(code);rooms.delete(code);
   if(pool)await pool.query("DELETE FROM game_rooms WHERE code=$1",[code]);
+  await logModeration(pool,admin.id,null,"room_close",null,{roomCode:code,existed,via:"delete"});
   sendJson(res,200,{deleted:code,existed});
   return true;
  }
@@ -432,7 +737,7 @@ function authenticateSpectator(room,creds){
  const supplied=Buffer.from(roomTokenHash(spectatorToken),"hex"),expected=Buffer.from(spectator.tokenHash,"hex");
  return supplied.length===expected.length&&timingSafeEqual(supplied,expected)?spectator:null;
 }
-function publicRoom(room){let settings;try{settings=normalizeRoomSettings(room.settings);}catch{settings=normalizeRoomSettings();}return{code:room.code,settings,roleCatalog:ROLE_CATALOG,classicRoles:CLASSIC_ROLES,discussionOptions:DISCUSSION_OPTIONS,voteOptions:VOTE_OPTIONS,playerSpeedOptions:PLAYER_SPEED_OPTIONS,visionOptions:VISION_OPTIONS,killCooldownOptions:KILL_COOLDOWN_OPTIONS,taskCountOptions:TASK_COUNT_OPTIONS,emergencyOptions:EMERGENCY_OPTIONS,map:room.map,maps:mapCatalogSummary(),mapData:publicMapData(room.map),maxPlayers:room.maxPlayers,playerCount:room.players.length,botCount:room.botCount,botDifficulty:room.botDifficulty,visibility:room.visibility,status:room.status,spectatorCount:(room.spectators||[]).length,chatMessages:(room.chatMessages||[]).slice(-50).map(m=>({id:m.id,playerId:m.playerId,nickname:m.nickname,isBot:Boolean(m.isBot),text:m.text,at:m.at})),players:room.players.map(player=>({id:player.id,nickname:player.nickname,isHost:player.isHost,isBot:Boolean(player.isBot),isGuest:Boolean(player.isGuest),ready:Boolean(player.ready),difficulty:player.isBot?player.difficulty:undefined}))};}
+function publicRoom(room){let settings;try{settings=normalizeRoomSettings(room.settings);}catch{settings=normalizeRoomSettings();}return{code:room.code,settings,roleCatalog:ROLE_CATALOG,classicRoles:CLASSIC_ROLES,discussionOptions:DISCUSSION_OPTIONS,voteOptions:VOTE_OPTIONS,playerSpeedOptions:PLAYER_SPEED_OPTIONS,visionOptions:VISION_OPTIONS,killCooldownOptions:KILL_COOLDOWN_OPTIONS,taskCountOptions:TASK_COUNT_OPTIONS,emergencyOptions:EMERGENCY_OPTIONS,map:room.map,maps:mapCatalogSummary(),mapData:publicMapData(room.map),maxPlayers:room.maxPlayers,playerCount:room.players.length,botCount:room.botCount,botDifficulty:room.botDifficulty,visibility:room.visibility,status:room.status,spectatorCount:(room.spectators||[]).length,announcement:currentAnnouncement(),chatMessages:(room.chatMessages||[]).slice(-50).map(m=>({id:m.id,playerId:m.playerId,nickname:m.nickname,isBot:Boolean(m.isBot),text:m.text,at:m.at})),players:room.players.map(player=>({id:player.id,nickname:player.nickname,isHost:player.isHost,isBot:Boolean(player.isBot),isGuest:Boolean(player.isGuest),ready:Boolean(player.ready),difficulty:player.isBot?player.difficulty:undefined}))};}
 const BOT_NAMES=["Moustache","Pistache","Pixel","Biscotte","Nuage","Caramel","Pompom","Réglisse","Chaussette","Moka","Flocon","Praline","Kiwi","Bulle","Choco","Sushi","Pollen","Cookie","Plume"];
 const BOT_SKINS=["dragon-jade","ninja-nocturne","dj-neon","explorateur-jungle","yeti-neiges","sorcier-lucioles","detective-vintage","patissier-nuage","champion-etoiles","botaniste-lunaire"];
 const LOBBY_BOT_READY=["Prêt ! 🐾","Moi je suis prêt !","Prête, on lance quand vous voulez 🎮","Présent ! Qui est le traître cette fois ? 👀","Prêt ! Miaou ! 🐱"];
@@ -486,12 +791,51 @@ function seedLobbyBotChat(room){
 }
 function makeBots(count,difficulty){return Array.from({length:count},(_,index)=>({id:randomUUID(),nickname:BOT_NAMES[index%BOT_NAMES.length],isHost:false,isBot:true,difficulty,ready:true,cosmetics:{skinId:BOT_SKINS[index%BOT_SKINS.length],petId:null,accessoryId:null,decorationId:null}}));}
 function makeRoomCode(){const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";let code;do{const bytes=randomBytes(6);code=Array.from(bytes,byte=>alphabet[byte%alphabet.length]).join("");}while(rooms.has(code));return code;}
-async function serveClient(pathname,res){const requestedPath=pathname==="/"?"/index.html":pathname;const filePath=path.resolve(CLIENT_DIR,"."+requestedPath);if(!filePath.startsWith(CLIENT_DIR+path.sep)&&filePath!==path.join(CLIENT_DIR,"index.html")){sendJson(res,403,{error:"Accès refusé."});return;}try{const content=await readFile(filePath);const extension=path.extname(filePath).toLowerCase();res.writeHead(200,{"Content-Type":CONTENT_TYPES.get(extension)??"application/octet-stream",...SECURITY_HEADERS,"Referrer-Policy":"strict-origin-when-cross-origin"});res.end(content);}catch(error){if(error?.code==="ENOENT"||error?.code==="EISDIR"){sendJson(res,404,{error:"Fichier introuvable."});return;}sendJson(res,500,{error:"Erreur interne du serveur."});}}
+/* Version automatique du client : empreinte du contenu de app.js + styles.css.
+   Après chaque déploiement, l'index pointe vers les nouveaux fichiers et les
+   navigateurs (Safari iPhone compris) ne peuvent plus garder l'ancien jeu. */
+let clientVersionCache={key:null,version:"dev"};
+async function clientVersion(){
+ try{
+  const [app,css]=await Promise.all([readFile(path.join(CLIENT_DIR,"app.js")),readFile(path.join(CLIENT_DIR,"styles.css"))]);
+  const key=app.length+":"+css.length+":"+createHash("sha256").update(app).update(css).digest("hex").slice(0,16);
+  if(clientVersionCache.key!==key)clientVersionCache={key,version:"v"+key.split(":")[2].slice(0,8)};
+  return clientVersionCache.version;
+ }catch{return "dev";}
+}
+async function serveClient(pathname,res,search=""){
+ const requestedPath=pathname==="/" ? "/index.html" : pathname;
+ const filePath=path.resolve(CLIENT_DIR,"."+requestedPath);
+ if(!filePath.startsWith(CLIENT_DIR+path.sep)&&filePath!==path.join(CLIENT_DIR,"index.html")){sendJson(res,403,{error:"Accès refusé."});return;}
+ try{
+  let content=await readFile(filePath);
+  const extension=path.extname(filePath).toLowerCase();
+  const version=await clientVersion();
+  if(requestedPath==="/index.html"){
+   content=Buffer.from(content.toString("utf8")
+    .replaceAll("__CK_VERSION__",version)
+    .replace(/\/app\.js\?v=[^"']*/g,"/app.js?v="+version)
+    .replace(/\/styles\.css\?v=[^"']*/g,"/styles.css?v="+version),"utf8");
+  }
+  const versioned=search.includes("v="+version);
+  const cacheControl=extension===".html"||extension===".webmanifest"
+   ? "no-store, must-revalidate"
+   : (extension===".js"||extension===".css")
+     ? (versioned?"public, max-age=31536000, immutable":"no-cache, must-revalidate")
+     : "public, max-age=3600";
+  res.writeHead(200,{"Content-Type":CONTENT_TYPES.get(extension)??"application/octet-stream",...SECURITY_HEADERS,"Referrer-Policy":"strict-origin-when-cross-origin","Cache-Control":cacheControl,"X-CK-Version":version});
+  res.end(content);
+ }catch(error){
+  if(error?.code==="ENOENT"||error?.code==="EISDIR"){sendJson(res,404,{error:"Fichier introuvable."});return;}
+  sendJson(res,500,{error:"Erreur interne du serveur."});
+ }
+}
 async function handleApi(req,res,url){
 if(url.pathname.startsWith("/api/")&&req.method!=="GET"&&req.method!=="HEAD"&&req.method!=="OPTIONS"){
  if(!csrfOk(req)){sendJson(res,403,{error:"Requête refusée (protection CSRF) : en-tête X-CK-Client manquant."});return true;}
  if(!rateLimitAllows(req,res,rateLimitBucketFor(url)))return true;
 }
+if(url.pathname==="/api/announcement"&&req.method==="GET"){sendJson(res,200,{announcement:currentAnnouncement()});return true;}
 if(await adminApi(req,res,url))return true;
 if(await accountApi(req,res,url))return true;
 const streamMatch=url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/stream$/);
@@ -544,7 +888,7 @@ if(leaveMatch&&req.method==="POST"){const room=rooms.get(leaveMatch[1]);if(!room
 const roomMatch=url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})$/);
 if(roomMatch&&req.method==="GET"){const room=rooms.get(roomMatch[1]);if(!room)sendJson(res,404,{error:"Ce salon n'existe pas."});else sendJson(res,200,{room:publicRoom(room)});return true;}
 if(url.pathname.startsWith("/api/")){sendJson(res,404,{error:"Route API introuvable."});return true;}return false;}
-const server=createServer(async(req,res)=>{let url;try{url=new URL(req.url??"/","http://localhost");}catch{sendJson(res,400,{error:"Adresse invalide."});return;}try{if(url.pathname==="/health"&&req.method==="GET"){sendJson(res,200,{status:"ok",project:"CAT KILLEUR",stage:"jeu-en-developpement",database:databaseReady,gameplayReady:true,guestMode:true});return;}if(await handleApi(req,res,url))return;if(req.method!=="GET"&&req.method!=="HEAD"){sendJson(res,405,{error:"Méthode non autorisée."});return;}await serveClient(decodeURIComponent(url.pathname),res);}catch(error){if(!res.headersSent)sendJson(res,error.status??500,{error:error.status?error.message:"Erreur interne du serveur."});}});
+const server=createServer(async(req,res)=>{let url;try{url=new URL(req.url??"/","http://localhost");}catch{sendJson(res,400,{error:"Adresse invalide."});return;}try{if(url.pathname==="/health"&&req.method==="GET"){sendJson(res,200,{status:"ok",project:"CAT KILLEUR",stage:"jeu-en-developpement",database:databaseReady,gameplayReady:true,guestMode:true});return;}if(await handleApi(req,res,url))return;if(req.method!=="GET"&&req.method!=="HEAD"){sendJson(res,405,{error:"Méthode non autorisée."});return;}await serveClient(decodeURIComponent(url.pathname),res,url.search);}catch(error){if(!res.headersSent)sendJson(res,error.status??500,{error:error.status?error.message:"Erreur interne du serveur."});}});
 async function initializeDatabase(){if(!pool){console.warn("PostgreSQL non configuré : les comptes et sauvegardes persistantes restent indisponibles.");return;}try{const schema=await readFile(path.join(ROOT,"database","schema.sql"),"utf8");await pool.query(schema);await pool.query("DELETE FROM account_sessions WHERE expires_at<=now()");await reconcileAdminCode();databaseReady=true;console.log("CAT KILLEUR — schéma PostgreSQL prêt.");await restorePersistentRooms();}catch(error){databaseReady=false;console.error("Initialisation PostgreSQL impossible :",error.message);}}
 await initializeDatabase();
 server.listen(PORT,"0.0.0.0",()=>{console.log("CAT KILLEUR — serveur disponible sur le port "+PORT);});

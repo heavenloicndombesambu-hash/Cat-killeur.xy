@@ -100,8 +100,8 @@ CREATE TABLE IF NOT EXISTS currency_ledger (
 CREATE TABLE IF NOT EXISTS moderation_actions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   actor_id UUID REFERENCES accounts(id),
-  target_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  action TEXT NOT NULL CHECK (action IN ('ban','unban','grant_cataris','gift_item','grant_admin','revoke_admin','cell_7a3')),
+  target_id UUID REFERENCES accounts(id) ON DELETE CASCADE,
+  action TEXT NOT NULL CHECK (action IN ('ban','unban','grant_cataris','gift_item','grant_admin','revoke_admin','cell_7a3','grant_xp','remove_item','reset_progress','set_premium','warn','cell_admin','announce','room_close','room_kick','room_start','room_stop')),
   reason TEXT,
   metadata JSONB NOT NULL DEFAULT '{}',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -281,11 +281,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS match_history_game_account_unique ON match_his
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
 -- Origine du role admin : 'code_7a3' (une des 2 places du code dans le
 -- pseudo), 'panel' (nomme depuis le panneau), 'listed' (ADMIN_USERNAMES).
+-- Un admin garde son role meme s'il change de pseudo (y compris sans 7A3)
+-- et sa place 7A3 reste occupee jusqu'a un retrait explicite du panneau.
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS admin_source TEXT;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS admin_code_since TIMESTAMPTZ;
 -- Pseudo exact pour lequel la cellule 7A3 a deja ete imposee : apres les
 -- 2 heures, ce pseudo peut se reconnecter normalement (sans etre admin).
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS admin_code_cell_for TEXT;
+-- Pseudo d'origine (normalise) qui a donne le role via ADMIN_USERNAMES :
+-- le compte garde son role apres un changement de pseudo tant que ce
+-- pseudo d'origine reste dans la liste.
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS admin_listed_username TEXT;
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'accounts_admin_source_check') THEN
@@ -295,18 +301,32 @@ BEGIN
 END $$;
 
 -- Actions de moderation : ban/unban/cataris existants + nomination admin.
+ALTER TABLE moderation_actions ALTER COLUMN target_id DROP NOT NULL;
 DO $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_constraint
     WHERE conname = 'moderation_actions_action_check'
-      AND pg_get_constraintdef(oid) NOT LIKE '%cell_7a3%'
+      AND pg_get_constraintdef(oid) NOT LIKE '%cell_admin%'
   ) THEN
     ALTER TABLE moderation_actions DROP CONSTRAINT moderation_actions_action_check;
     ALTER TABLE moderation_actions ADD CONSTRAINT moderation_actions_action_check
-      CHECK (action IN ('ban','unban','grant_cataris','gift_item','grant_admin','revoke_admin','cell_7a3'));
+      CHECK (action IN ('ban','unban','grant_cataris','gift_item','grant_admin','revoke_admin','cell_7a3','grant_xp','remove_item','reset_progress','set_premium','warn','cell_admin','announce','room_close','room_kick','room_start','room_stop'));
   END IF;
 END $$;
+
+-- Avertissements envoyes par un administrateur, lus par le joueur a sa
+-- prochaine connexion (jamais de mot de passe ni de donnee sensible ici).
+CREATE TABLE IF NOT EXISTS account_warnings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  actor_id UUID REFERENCES accounts(id) ON DELETE SET NULL,
+  message TEXT NOT NULL CHECK (char_length(message) BETWEEN 1 AND 300),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  read_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS account_warnings_unread_idx
+  ON account_warnings(account_id, created_at DESC) WHERE read_at IS NULL;
 
 -- Invitations entre amis vers un salon (expiration 30 minutes cote serveur).
 -- Pas de cle etrangere sur room_code : un salon cree pendant une panne de base
