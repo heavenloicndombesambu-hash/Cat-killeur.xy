@@ -143,7 +143,7 @@ function recordVentSightings(game,player,action){
     if(witness.id===player.id||!witness.alive)continue;
     if(game.roles[witness.id]?.team==="evil")continue;
     if(canSeePoint(game,witness,player.x,player.y)){
-      game.ventSightings.push({id:randomUUID(),witnessId:witness.id,playerId:player.id,nickname:player.nickname,action,at:now(),x:player.x,y:player.y});
+      game.ventSightings.push({id:randomUUID(),witnessId:witness.id,playerId:player.id,nickname:player.nickname,action,at:now(),turn:game.turn||0,x:player.x,y:player.y});
       witness.suspicion??={};witness.suspicion[player.id]=Math.max(witness.suspicion[player.id]||0,5);
     }
   }
@@ -223,7 +223,10 @@ export function createGame(room) {
     id:randomUUID(),roomCode:room.code,map:map.name,status:"playing",startedAt:now(),settings,
     players:room.players.map((p,index)=>({killReadyAt:roles[p.id]?.team==="evil"?now()+10000:0,sabotageReadyAt:now()+15000,id:p.id,nickname:p.nickname,accountId:p.accountId||null,cosmetics:p.cosmetics||{skinId:null,petId:null,accessoryId:null,decorationId:null},isBot:!!p.isBot,difficulty:p.difficulty||"normal",alive:true,lives:2,...safeSpawn(index,map),lastActionAt:now()})),
     roles, tasks:assignments, taskProgress:0, totalTasks:good.length*taskCount,
-    bodies:[], holograms:[], articles:[], judgePowerUsed:{}, emergencyUsed:{}, taskAttempts:{}, ventSightings:[], meeting:null, lastMeetingResult:null, sabotage:null, events:[], winner:null, turn:0
+    bodies:[], holograms:[], articles:[], judgePowerUsed:{}, emergencyUsed:{}, taskAttempts:{}, ventSightings:[], meeting:null, lastMeetingResult:null, sabotage:null, events:[], winner:null, turn:0,
+    // Anti-spam des urgences de bots : grâce de 40 s (16 tours de 2,5 s),
+    // un seul essai collectif toutes les 30 s, une seule urgence de bot par partie.
+    botEmergencyCount:0, botEmergencyReadyTurn:16, botEmergencyNextCheckTurn:16, lastMeetingEndedTurn:null, lastMeetingEndedAt:null
   };
 }
 export function publicGame(game,viewerId) {
@@ -424,12 +427,24 @@ export function eliminatePlayer(game,playerId,targetId){
     return {bodyId:body.id,sheriffMistake:true,cooldownEndsAt:attacker.killReadyAt};
   }
   if(game.roles[target.id]?.role==="Pélican"&&(target.lives??2)>1){target.lives=(target.lives??2)-1;target.protectedUntil=nowAt+1500;attacker.killReadyAt=nowAt+normalizeRoomSettings(game.settings).killCooldownSeconds*1000;event(game,"pelican-life",{playerId:attacker.id,targetId:target.id,lives:target.lives});return {pelicanLife:true,lives:target.lives,cooldownEndsAt:attacker.killReadyAt};}
+  // Témoins directs : seuls les gentils vivants qui voyaient vraiment la scène
+  // (pas si l'attaquant était déguisé ou invisible). Ils deviennent très suspects
+  // de l'attaquant, ce qui peut justifier une urgence rare d'un bot témoin.
+  const attackerHidden=(attacker.disguiseUntil||0)>nowAt||(attacker.invisibleUntil||0)>nowAt;
+  const witnessIds=isSheriff||attackerHidden?[]:game.players
+    .filter(p=>p.alive&&p.id!==playerId&&p.id!==targetId&&game.roles[p.id]?.team==="good"&&canSeePoint(game,p,attacker.x,attacker.y))
+    .map(p=>p.id);
+  for(const witnessId of witnessIds){
+    const witness=game.players.find(p=>p.id===witnessId);
+    witness.suspicion??={};
+    witness.suspicion[playerId]=Math.max(witness.suspicion[playerId]||0,6);
+  }
   target.alive=false;
   const pelican=attackerRole?.role==="Pélican";
   const body=pelican?null:{id:randomUUID(),playerId:target.id,reported:false,x:target.x,y:target.y,createdAt:nowAt};
   if(body)game.bodies.push(body);
   attacker.killReadyAt=nowAt+(attackerRole?.role==="Voleur"?0:attackerRole?.role==="Death Note"?90000:pelican?20000:normalizeRoomSettings(game.settings).killCooldownSeconds*1000);
-  event(game,pelican?"pelican-devour":isSheriff?"sheriff-shot":"elimination",{playerId,targetId:target.id,bodyId:body?.id||null});
+  event(game,pelican?"pelican-devour":isSheriff?"sheriff-shot":"elimination",{playerId,targetId:target.id,bodyId:body?.id||null,witnessIds,turn:game.turn||0});
   const living=game.players.filter(p=>p.alive);
   const evilCount=living.filter(p=>game.roles[p.id]?.team==="evil").length;
   if(pelican&&living.length===1){game.status="finished";game.winner="neutral";event(game,"win",{winner:"neutral",role:"Pélican"});}
@@ -554,7 +569,7 @@ export function startSabotage(game,playerId,type){
   if(!SABOTAGE_DEFS[type])throw new Error("Sabotage inconnu.");
   if((player.sabotageReadyAt||0)>now())throw new Error("Sabotage en recharge : attends encore "+Math.ceil((player.sabotageReadyAt-now())/1000)+" s.");
   const def=SABOTAGE_DEFS[type];
-  game.sabotage={type,startedAt:now(),endsAt:now()+def.durationMs,repaired:false,activePoints:{}};
+  game.sabotage={type,startedAt:now(),startedTurn:game.turn||0,endsAt:now()+def.durationMs,repaired:false,activePoints:{}};
   event(game,"sabotage",{type});
   return publicSabotage(game);
 }
@@ -587,8 +602,9 @@ function startMeeting(game,playerId,kind,bodyId=null){
   if(game.sabotage&&!SABOTAGE_DEFS[game.sabotage.type]?.critical)clearSabotage(game,"meeting");
   const startedAt=now();const settings=normalizeRoomSettings(game.settings);
   const discussionMs=settings.discussionSeconds*1000,voteMs=settings.voteSeconds*1000;
-  game.meeting={id:randomUUID(),kind,reportedBy:playerId,bodyId,startedAt,discussionEndsAt:startedAt+discussionMs,endsAt:startedAt+discussionMs+voteMs,discussionSeconds:settings.discussionSeconds,voteSeconds:settings.voteSeconds,votes:{},skip:[],messages:[]};
-  event(game,"meeting",{bodyId,kind,reportedBy:playerId});
+  game.meeting={id:randomUUID(),kind,reportedBy:playerId,bodyId,startedAt,startedTurn:game.turn||0,discussionEndsAt:startedAt+discussionMs,endsAt:startedAt+discussionMs+voteMs,discussionSeconds:settings.discussionSeconds,voteSeconds:settings.voteSeconds,votes:{},skip:[],messages:[]};
+  if(kind==="emergency"&&game.players.find(p=>p.id===playerId)?.isBot)game.botEmergencyCount=(game.botEmergencyCount||0)+1;
+  event(game,"meeting",{bodyId,kind,reportedBy:playerId,turn:game.turn||0});
   return game.meeting;
 }
 export function reportBody(game,playerId,bodyId){
@@ -665,7 +681,12 @@ export function resolveMeeting(game){
     wasEvil:eliminated?game.roles[eliminated.id]?.team==="evil":null,
     tie,skipped:skipped&&!eliminated,totals,votes:detailedVotes
   };
-  game.meeting=null;for(const p of game.players)if(game.roles[p.id]?.team==="evil")p.killReadyAt=Math.max(p.killReadyAt||0,now()+8000);event(game,"meeting-result",{totals});
+  game.meeting=null;
+  // Après chaque réunion, les bots attendent 40 s avant même d'envisager une urgence.
+  game.lastMeetingEndedTurn=game.turn||0;game.lastMeetingEndedAt=now();
+  game.botEmergencyReadyTurn=Math.max(game.botEmergencyReadyTurn||0,(game.turn||0)+16);
+  game.botEmergencyNextCheckTurn=Math.max(game.botEmergencyNextCheckTurn||0,game.botEmergencyReadyTurn);
+  for(const p of game.players)if(game.roles[p.id]?.team==="evil")p.killReadyAt=Math.max(p.killReadyAt||0,now()+8000);event(game,"meeting-result",{totals});
   const alivePlayers=game.players.filter(p=>p.alive);
   const evilAlive=alivePlayers.filter(p=>game.roles[p.id]?.team==="evil").length;
   if(game.status!=="finished"){if(alivePlayers.length===1&&game.roles[alivePlayers[0].id]?.role==="Pélican"){game.status="finished";game.winner="neutral";event(game,"win",{winner:"neutral",role:"Pélican"});}
@@ -1304,6 +1325,106 @@ function botReportIfSeen(game,bot,profile,actions){
     return true;
   }catch{return false;}
 }
+// ---- Urgences de bots : rares, jamais au hasard ----
+// Un tour de bots dure environ 2,5 s. Grâce de 16 tours (40 s) au lancement
+// et après chaque réunion, un seul essai collectif toutes les 12 tours (30 s),
+// et au maximum UNE urgence de bot par partie, même si le créateur autorise
+// 2 urgences par joueur. Le joueur humain n'est pas concerné par ces limites.
+export const BOT_EMERGENCY_GRACE_TURNS=16;
+export const BOT_EMERGENCY_CHECK_INTERVAL_TURNS=12;
+export const BOT_EMERGENCY_MAX_PER_GAME=1;
+function botVisibleBody(game,bot,profile){
+  const sight=Math.min(profile.perception,effectiveVisionRadius(game,bot));
+  return game.bodies.find(b=>!b.reported&&Number.isFinite(b.x)&&Number.isFinite(b.y)&&dist(bot,b)<=sight&&canSeePoint(game,bot,b.x,b.y))||null;
+}
+function botRepairCrewIds(game){
+  if(!game.sabotage||game.sabotage.type==="portes")return [];
+  return game.players.filter(p=>p.isBot&&p.alive&&game.roles[p.id]?.team==="good")
+    .sort((a,b)=>dist(a,botRepairPoint(game,a)||a)-dist(b,botRepairPoint(game,b)||b))
+    .slice(0,2).map(p=>p.id);
+}
+// Décision pure (aucun tirage) : renvoie {reason,probability,suspectId} si ce
+// bot a une VRAIE raison d'appuyer sur l'urgence, sinon null.
+export function botEmergencyDecision(game,botId){
+  const bot=game.players.find(p=>p.id===botId);
+  if(game.status!=="playing"||game.meeting||!bot?.isBot||!bot.alive||bot.inVent)return null;
+  if(game.roles[bot.id]?.team!=="good")return null; // méchants et neutres n'appuient pas
+  const turn=game.turn||0;
+  const readyTurn=Math.max(BOT_EMERGENCY_GRACE_TURNS,game.botEmergencyReadyTurn??BOT_EMERGENCY_GRACE_TURNS,game.botEmergencyNextCheckTurn??BOT_EMERGENCY_GRACE_TURNS);
+  if(turn<readyTurn)return null; // jamais dès le début, jamais juste après une réunion
+  if((game.botEmergencyCount||0)>=BOT_EMERGENCY_MAX_PER_GAME)return null;
+  const allowed=normalizeRoomSettings(game.settings).emergencyCount;
+  if(allowed<=0||(game.emergencyUsed?.[bot.id]||0)>=allowed)return null; // réglage du créateur respecté
+  const profile=botProfile(bot);
+  if(botVisibleBody(game,bot,profile))return null; // un corps proche se signale, pas d'urgence
+  if(botRepairCrewIds(game).includes(bot.id))return null; // réparer passe avant discuter
+  const scale=0.7+profile.skill*0.6;
+  const decision=(reason,base,suspectId=null)=>({reason,probability:Math.min(0.45,base*scale),suspectId});
+  const lastMeetingTurn=game.lastMeetingEndedTurn??-Infinity;
+  // 1) Élimination vue directement par ce bot, très récente.
+  const witnessed=[...game.events].reverse().find(item=>
+    (item.type==="elimination"||item.type==="pelican-devour")&&
+    Array.isArray(item.witnessIds)&&item.witnessIds.includes(bot.id)&&
+    (item.turn??-Infinity)>lastMeetingTurn&&turn-(item.turn??turn)<=8&&
+    game.players.find(p=>p.id===item.playerId)?.alive);
+  if(witnessed)return decision("elimination-vue",0.32,witnessed.playerId);
+  // 2) Passage secret vu par ce bot, très récent.
+  const ventSeen=[...(game.ventSightings||[])].reverse().find(v=>{
+    if(v.witnessId!==bot.id)return false;
+    if(!game.players.find(p=>p.id===v.playerId)?.alive)return false;
+    const sightingTurn=Number.isFinite(v.turn)?v.turn:(now()-(v.at||0)<=20000?turn:-Infinity);
+    return sightingTurn>lastMeetingTurn&&turn-sightingTurn<=8;
+  });
+  if(ventSeen)return decision("passage-secret-vu",0.30,ventSeen.playerId);
+  // 3) Sabotage critique ignoré : personne au point de réparation, temps qui presse.
+  if(game.sabotage&&SABOTAGE_DEFS[game.sabotage.type]?.critical){
+    const points=sabotageRepairPoints(game,game.sabotage.type);
+    const ageTurns=Number.isFinite(game.sabotage.startedTurn)?turn-game.sabotage.startedTurn:Infinity;
+    const timeLeft=game.sabotage.endsAt-now();
+    const someoneRepairing=points.some(pt=>(game.sabotage.activePoints?.[pt.id]||0)>now())||
+      game.players.some(p=>p.alive&&game.roles[p.id]?.team==="good"&&points.some(pt=>dist(p,pt)<=TASK_RANGE));
+    if(!someoneRepairing&&(ageTurns>=6||timeLeft<=20000))return decision("sabotage-critique-ignore",0.16);
+    return null; // pendant un sabotage critique, on répare, on ne discute pas
+  }
+  // 4) Suspect très fort (inspection du Détective, indices publics accablants).
+  const scores=suspicionScores(game,bot);
+  const ranked=otherAlive(game,bot).sort((a,b)=>(scores[b.id]||0)-(scores[a.id]||0));
+  const top=ranked[0];
+  if(top&&((bot.suspicion?.[top.id]||0)>=6||(scores[top.id]||0)>=4.5))return decision("suspect-tres-fort",0.28,top.id);
+  // 5) Fin de partie tendue avec un suspect crédible.
+  const aliveCount=game.players.filter(p=>p.alive).length;
+  const totalTasks=effectiveTotalTasks(game);
+  const tasksNearlyDone=totalTasks>0&&game.taskProgress/totalTasks>=0.85;
+  if(top&&((aliveCount<=5&&(scores[top.id]||0)>=2.2)||(aliveCount<=6&&tasksNearlyDone&&(scores[top.id]||0)>=1.8)))
+    return decision("fin-de-partie-tendue",0.12,top.id);
+  return null;
+}
+// Un seul essai collectif par fenêtre : on choisit le bot avec la raison la
+// plus forte, on tire une fois, et quoi qu'il arrive on attend 30 s.
+function botEmergencyTurn(game,actions){
+  if(game.status!=="playing"||game.meeting)return false;
+  const turn=game.turn||0;
+  if(game.botEmergencyReadyTurn==null)game.botEmergencyReadyTurn=Math.max(BOT_EMERGENCY_GRACE_TURNS,turn+(game.lastMeetingResult?BOT_EMERGENCY_GRACE_TURNS:0));
+  if(game.botEmergencyNextCheckTurn==null)game.botEmergencyNextCheckTurn=game.botEmergencyReadyTurn;
+  if(turn<Math.max(game.botEmergencyReadyTurn,game.botEmergencyNextCheckTurn))return false;
+  if((game.botEmergencyCount||0)>=BOT_EMERGENCY_MAX_PER_GAME)return false;
+  // Si un bot gentil voit un corps, il le signalera pendant ce tour : pas d'urgence.
+  const bodySeenByBot=game.players.some(p=>p.isBot&&p.alive&&game.roles[p.id]?.team==="good"&&!p.inVent&&botVisibleBody(game,p,botProfile(p)));
+  if(bodySeenByBot)return false;
+  const candidates=game.players.filter(p=>p.isBot&&p.alive)
+    .map(bot=>({bot,decision:botEmergencyDecision(game,bot.id)}))
+    .filter(entry=>entry.decision)
+    .sort((a,b)=>b.decision.probability-a.decision.probability);
+  if(!candidates.length)return false; // aucune vraie raison : on réessaiera au prochain tour
+  const {bot,decision}=candidates[0];
+  game.botEmergencyNextCheckTurn=turn+BOT_EMERGENCY_CHECK_INTERVAL_TURNS;
+  if(Math.random()>decision.probability)return false; // probabilité faible, même avec une raison
+  try{
+    callEmergencyMeeting(game,bot.id);
+    actions.push({type:"emergency",botId:bot.id,reason:decision.reason,suspectId:decision.suspectId});
+    return true;
+  }catch{return false;}
+}
 function botTryPower(game,bot,profile,actions,force=false){
   const roleInfo=game.roles[bot.id],baseRole=roleInfo?.role,at=now();
   const stolen=baseRole==="Voleur"&&bot.stolenUntil>at;
@@ -1630,6 +1751,8 @@ export function botTurn(game){
     botChatTurn(game,actions);
     botVotes(game,actions);
   }else if(game.status==="playing"){
+    // Urgence de bot éventuelle : rare, une seule par partie, vraie raison requise.
+    botEmergencyTurn(game,actions);
     for(const bot of game.players.filter(p=>p.isBot&&(p.alive||game.roles[p.id]?.team==="good"))){
       if(game.status!=="playing"||game.meeting)break;
       try{botAct(game,bot,actions);}

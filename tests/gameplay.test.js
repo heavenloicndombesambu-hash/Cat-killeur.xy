@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import {
   createGame, publicGame, movePlayer, startTask, completeTask, useVent,
   eliminatePlayer, startSabotage, repairSabotage, callEmergencyMeeting,
-  botTurn, normalizeRoomSettings, TASK_MINI_GAMES
+  botTurn, normalizeRoomSettings, TASK_MINI_GAMES, botEmergencyDecision,
+  BOT_EMERGENCY_GRACE_TURNS, sabotageRepairPoints
 } from "../server/game-engine.js";
 
 function room(settings) {
@@ -187,10 +188,97 @@ test("urgences limitées par le créateur", () => {
   assert.throws(() => callEmergencyMeeting(game2, game2.players[0].id), /déjà utilisé/);
 });
 
+test("urgences de bots : rares, vraie raison obligatoire, grâce et plafonds", () => {
+  const game = createGame(room());
+  const bot = game.players.find(p => p.isBot);
+  const suspect = game.players.find(p => p.id !== bot.id);
+  const victim = game.players.find(p => p.id !== bot.id && p.id !== suspect.id);
+  for (const p of game.players) game.roles[p.id] = { role: "Équipier", team: "good" };
+  game.roles[suspect.id] = { role: "Tueur classique", team: "evil" };
+  bot.suspicion = { [suspect.id]: 6 }; // ex. inspection du Détective : suspect très fort
+  // Jamais dès le début de partie, même avec un suspect très fort.
+  game.turn = 0;
+  assert.equal(botEmergencyDecision(game, bot.id), null);
+  // Le joueur humain, lui, garde son urgence normale dès le début.
+  const humanGame = createGame(room());
+  assert.equal(callEmergencyMeeting(humanGame, humanGame.players[0].id).kind, "emergency");
+  // Après la grâce de 40 s, la vraie raison est reconnue, probabilité faible.
+  game.turn = BOT_EMERGENCY_GRACE_TURNS;
+  game.botEmergencyReadyTurn = BOT_EMERGENCY_GRACE_TURNS;
+  game.botEmergencyNextCheckTurn = BOT_EMERGENCY_GRACE_TURNS;
+  const decision = botEmergencyDecision(game, bot.id);
+  assert.equal(decision.reason, "suspect-tres-fort");
+  assert.ok(decision.probability > 0 && decision.probability <= 0.45);
+  // Élimination vue directement : raison prioritaire.
+  game.events.push({ type: "elimination", playerId: suspect.id, targetId: victim.id, witnessIds: [bot.id], turn: game.turn, at: Date.now() });
+  assert.equal(botEmergencyDecision(game, bot.id).reason, "elimination-vue");
+  game.events.pop();
+  // Un corps proche visible se signale : pas d'urgence.
+  victim.alive = false; victim.x = bot.x + 40; victim.y = bot.y;
+  game.bodies.push({ id: "body-pres", playerId: victim.id, reported: false, x: victim.x, y: victim.y, createdAt: Date.now() });
+  assert.equal(botEmergencyDecision(game, bot.id), null);
+  game.bodies.pop(); victim.alive = true;
+  // Réglage du créateur : urgences désactivées = aucun bot n'appuie.
+  game.settings = { ...game.settings, emergencyCount: 0 };
+  assert.equal(botEmergencyDecision(game, bot.id), null);
+  game.settings = { ...game.settings, emergencyCount: 2 };
+  // Urgence déjà utilisée par ce bot au-delà du réglage.
+  game.emergencyUsed[bot.id] = 2;
+  assert.equal(botEmergencyDecision(game, bot.id), null);
+  game.emergencyUsed[bot.id] = 0;
+  // Au maximum une urgence de bot par partie, collectivement.
+  game.botEmergencyCount = 1;
+  assert.equal(botEmergencyDecision(game, bot.id), null);
+  game.botEmergencyCount = 0;
+  // Les méchants n'appuient jamais sur l'urgence.
+  game.roles[bot.id] = { role: "Tueur classique", team: "evil" };
+  assert.equal(botEmergencyDecision(game, bot.id), null);
+  game.roles[bot.id] = { role: "Équipier", team: "good" };
+  // Après une réunion, nouvelle grâce de 40 s avant toute urgence de bot.
+  callEmergencyMeeting(game, game.players[0].id);
+  game.meeting.discussionEndsAt = 0; game.meeting.endsAt = 0;
+  botTurn(game); // résout la réunion
+  assert.equal(game.meeting, null);
+  assert.equal(botEmergencyDecision(game, bot.id), null);
+  game.turn = game.botEmergencyReadyTurn - 1;
+  game.botEmergencyNextCheckTurn = game.botEmergencyReadyTurn;
+  assert.equal(botEmergencyDecision(game, bot.id), null);
+  game.turn = game.botEmergencyReadyTurn;
+  assert.ok(botEmergencyDecision(game, bot.id), "après la grâce, la raison redevient valable");
+});
+
+test("urgence de bot : sabotage critique ignoré seulement si personne ne répare", () => {
+  const game = createGame(room());
+  for (const p of game.players) game.roles[p.id] = { role: "Équipier", team: "good" };
+  const evil = game.players[0];
+  game.roles[evil.id] = { role: "Tueur classique", team: "evil" };
+  game.turn = 40;
+  game.botEmergencyReadyTurn = 16;
+  game.botEmergencyNextCheckTurn = 16;
+  game.sabotage = { type: "reacteur", startedAt: Date.now() - 20000, startedTurn: 32, endsAt: Date.now() + 15000, repaired: false, activePoints: {} };
+  const points = sabotageRepairPoints(game, "reacteur");
+  // Deux bots gentils plus proches des consoles (équipe de réparation, mais
+  // trop loin pour réparer), le bot testé loin derrière : sabotage ignoré.
+  const goodBots = game.players.filter(p => p.isBot && game.roles[p.id].team === "good");
+  const bot = goodBots[goodBots.length - 1];
+  for (const p of game.players) { p.x = 500; p.y = 650; }
+  goodBots[0].x = points[0].x + 260; goodBots[0].y = points[0].y + 260;
+  goodBots[1].x = points[1].x - 260; goodBots[1].y = points[1].y + 260;
+  bot.x = 950; bot.y = 660;
+  bot.suspicion = {};
+  const decision = botEmergencyDecision(game, bot.id);
+  assert.equal(decision?.reason, "sabotage-critique-ignore");
+  // Si quelqu'un est au point de réparation, plus d'urgence : on répare.
+  goodBots[0].x = points[0].x; goodBots[0].y = points[0].y;
+  assert.equal(botEmergencyDecision(game, bot.id), null);
+});
+
 test("simulation tout-bots avec temps simulé : parties terminées, deux camps possibles", () => {
   const winners = new Set();
+  let parties = 0, urgencesBots = 0;
   for (const map of ["École abandonnée", "Station spatiale chat"]) {
     for (let partie = 0; partie < 4; partie++) {
+      parties++;
       const r = room(); r.map = map;
       r.players = r.players.map(p => ({ ...p, isBot: true }));
       const game = createGame(r);
@@ -204,13 +292,18 @@ test("simulation tout-bots avec temps simulé : parties terminées, deux camps p
         if (game.sabotage) game.sabotage.endsAt -= 2500;
         if (game.meeting) { game.meeting.discussionEndsAt = 0; game.meeting.endsAt = 0; }
         const actions = botTurn(game);
+        urgencesBots += actions.filter(a => a.type === "emergency").length;
         assert.equal(actions.some(a => a.type === "error"), false, JSON.stringify(actions.find(a => a.type === "error")));
       }
       assert.equal(game.status, "finished", map + " partie " + partie);
+      assert.ok((game.botEmergencyCount || 0) <= 1, "au plus une urgence de bot par partie");
       winners.add(game.winner);
     }
   }
   assert.ok(winners.size >= 1);
+  // Anti-régression fréquence : les urgences de bots restent rares
+  // (au plus ~1 par partie en moyenne, souvent 0).
+  assert.ok(urgencesBots / parties <= 1, urgencesBots + " urgences de bots sur " + parties + " parties");
 });
 
 test("client : mini-jeux, passages, sabotages, réglages et qualité", () => {
