@@ -51,7 +51,7 @@ test("joystick : arrêt net global, pas de déplacement fantôme (27/12)", () =>
 
 test("pas de flash : les positions seules ne reconstruisent pas l'écran (27/12)", () => {
   assert.match(app, /function liveGameSignature\(game\)/);
-  assert.match(app, /if\(signature===state\.liveSignature\)\{refreshLiveHud\(data\.game\);return;\}/);
+  assert.match(app, /if\(signature===state\.liveSignature\)\{refreshLiveHud\(data\.game\);refreshMeeting\(data\.game\);return;\}/);
   // Les positions visuelles ne sont effacées qu'à une nouvelle partie.
   assert.match(app, /if\(state\.renderedGameId!==game\.id\)\{gameVisualPlayers\.clear\(\)/);
   // L'animation d'entrée ne se rejoue plus à chaque mise à jour.
@@ -72,7 +72,7 @@ test("vue du haut : caméra douce centrée sur le joueur, déplacement libre", (
 test("tous les skins sont adaptables en chat et visibles en partie", () => {
   const ids = ["roi-solaire","gardien-abysses","dragon-jade","astronaute-nebuleuse","samourai-ecarlate","sorcier-lucioles","chevalier-cristal","ninja-nocturne","botaniste-lunaire","dj-neon","explorateur-jungle","prince-marees","cyber-samourai","detective-vintage","champion-etoiles","gardien-recoltes","alchimiste-dore","yeti-neiges","gardien-temple","patissier-nuage","pharaon-solaire","esprit-aurores"];
   for (const id of ids) assert.ok(app.includes('"' + id + '"'), id + " sans style chat");
-  assert.match(app, /drawCat\(ctx,visual\.x,visual\.y,palette\[0\],palette\[1\],walkPhase,pl\.id===state\.playerId,pl\.cosmetics\|\|null\)/);
+  assert.match(app, /drawCat\(ctx,visual\.x,visual\.y\+floatY,ghost\?"#b3e5fc":palette\[0\]/);
   assert.match(app, /drawCatPet\(ctx,visual\.x,visual\.y,pl\.cosmetics\?\.petId/);
   assert.match(app, /drawCatDecoration\(ctx,visual\.x,visual\.y,pl\.cosmetics\?\.decorationId/);
   // En partie en ligne, tout le monde est un chat (plus de vache alternée).
@@ -87,4 +87,64 @@ test("boutique : aperçu du chat portant chaque skin", () => {
   assert.match(css, /\.skin-preview\{/);
   // Aucune mention d'IA dans les textes du jeu.
   assert.doesNotMatch(app, /chatgpt|intelligence artificielle|généré par/i);
+});
+
+test("réunions et votes beaux : alerte, cartes, chat, résultats", () => {
+  for (const marker of ["CORPS SIGNALÉ !", "RÉUNION D'URGENCE !", "meetingHtml", "voteCardHtml", "data-vote-select",
+    "data-vote-confirm", "CONFIRMER", "Passer", "data-meeting-timer", "data-meeting-count", "A VOTÉ ✓",
+    "meeting-chat-form", "data-quick-chat", "Je l'ai vu près du corps", "meetingResultHtml",
+    "C'était un MÉCHANT", "Personne n'est éliminé", "data-game-emergency", "refreshMeeting", "startMeetingClock"])
+    assert.ok(app.includes(marker), marker + " manquant");
+  // Le chat et les votes se mettent à jour en place, sans reconstruire l'écran (leçon joystick).
+  assert.match(app, /refreshLiveHud\(data\.game\);refreshMeeting\(data\.game\);return;/);
+  assert.match(app, /box\.insertAdjacentHTML\("beforeend",chatMessageHtml\(m\)\)/);
+  for (const sel of [".meeting-alert{", ".vote-card{", ".chat-messages{", ".meeting-result{", ".vote-grid{"])
+    assert.ok(css.includes(sel), sel + " manquant");
+});
+
+test("animations vivantes : pattes, regard, particules, carte, reduced-motion", () => {
+  for (const marker of ["pawSwing", "gazeX", "earWiggle", "spawnParticles", "drawParticles", "noteGameEffects",
+    "visual.moving", "reducedMotion", "confetti", "sabotage-alarm", "finishedHtml"])
+    assert.ok(app.includes(marker), marker + " manquant");
+  assert.match(css, /@keyframes ck-confetti/);
+  assert.match(css, /@keyframes ck-alarm/);
+  assert.match(css, /prefers-reduced-motion:reduce/);
+  // Particules plafonnées pour garder les performances iPhone.
+  assert.match(app, /gameParticles\.length<140/);
+});
+
+test("fantômes actifs côté client : rendu translucide, dock tâches, chat séparé", () => {
+  for (const marker of ["ghost-banner", "TU ES UN FANTÔME", "ghost-use", "Chat des fantômes",
+    "Message aux fantômes", "ghost-msg", "floatY", "meGhost"])
+    assert.ok(app.includes(marker), marker + " manquant");
+  // Le dock d'un fantôme ne propose que la tâche, jamais signaler/éliminer.
+  const dock = app.slice(app.indexOf("function dockHtml"), app.indexOf("function roleRevealHtml"));
+  const ghostDock = dock.slice(dock.indexOf("if(!me.alive)"), dock.indexOf("const dist=o=>"));
+  assert.ok(ghostDock.includes("data-game-task"));
+  assert.doesNotMatch(ghostDock, /data-game-report|data-game-kill|data-game-emergency/);
+  assert.match(css, /\.ghost-banner\{/);
+  assert.match(css, /@keyframes ck-ghost-float/);
+});
+
+test("intro chat et vache : Miaou, Meuh, logo, skippable, reduced-motion", () => {
+  for (const marker of ['id="intro-stage"', "Miaou", "Meuh", "startIntro", "playVoice",
+    "intro-bubble-cat", "intro-bubble-cow", "intro-logo", "Passer"])
+    assert.ok(app.includes(marker), marker + " manquant");
+  // La vache marche (pattes, queue, oreilles) comme le chat.
+  assert.match(app, /function drawCow\(ctx,x,y,color="#f5e6c8",phase=0,isSelf=false,anim=null\)/);
+  // Sons seulement après interaction et si les sons sont activés.
+  assert.match(app, /if\(!state\.settings\.sound\)return;/);
+  assert.match(app, /canvas\.addEventListener\("pointerdown"/);
+  assert.match(css, /\.intro-bubble\{/);
+  assert.match(css, /@keyframes ck-logo-drop/);
+  assert.match(css, /@keyframes ck-bubble-pop/);
+});
+
+test("interface finie : icônes dessinées, palette bleu/violet/cyan, textes de jeu", () => {
+  assert.ok((html.match(/class="ui-icon"/g) || []).length >= 10, "icônes SVG manquantes");
+  assert.doesNotMatch(html, /🎒|🏆|🏅|🐮|BUILD DE DÉVELOPPEMENT|EN CONSTRUCTION/);
+  assert.match(css, /--violet:#7c4dff/);
+  assert.match(css, /\.ui-icon\{/);
+  assert.match(app, /Qui est le traître/);
+  assert.doesNotMatch(app, /PREMIÈRE VERSION JOUABLE/);
 });

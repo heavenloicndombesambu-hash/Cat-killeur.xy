@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {createGame,publicGame,movePlayer,completeTask,eliminatePlayer,useRolePower,startSabotage,repairSabotage,reportBody,vote,botTurn,MAP_OBSTACLES} from "../server/game-engine.js";
+import {createGame,publicGame,movePlayer,completeTask,eliminatePlayer,useRolePower,startSabotage,repairSabotage,reportBody,callEmergencyMeeting,sendMeetingMessage,vote,resolveMeeting,botTurn,MAP_OBSTACLES} from "../server/game-engine.js";
 function room(){return{code:"ABC234",map:"École abandonnée",players:Array.from({length:6},(_,i)=>({id:"p"+i,nickname:"Joueur"+i,isBot:i>=4,ready:true,difficulty:"normal"}))};}
 test("création de partie attribue un rôle secret et des tâches",()=>{
  const game=createGame(room());
@@ -75,8 +75,64 @@ test("signalement et vote terminent la réunion",()=>{
  const game=createGame(room()),players=game.players;
  game.bodies.push({id:"body-1",reported:false});
  reportBody(game,players[0].id,"body-1");
+ // Discussion d'abord : le vote est fermé pendant les 12 premières secondes.
+ assert.throws(()=>vote(game,players[0].id,"skip"),/Discussion en cours/);
+ game.meeting.discussionEndsAt=Date.now()-1;
  for(const p of players)if(p.alive)vote(game,p.id,"skip");
  assert.equal(game.meeting,null);
+ assert.equal(game.lastMeetingResult.skipped,true);
+ assert.equal(game.lastMeetingResult.eliminatedId,null);
+});
+test("réunion : chat des vivants, urgence unique, votes cachés avant la fin",()=>{
+ const game=createGame(room()),players=game.players;
+ for(const pl of players)game.roles[pl.id]={role:"Équipier",team:"good"};
+ game.roles[players[4].id]={role:"Tueur classique",team:"evil"};
+ callEmergencyMeeting(game,players[0].id);
+ assert.equal(game.meeting.kind,"emergency");
+ assert.throws(()=>callEmergencyMeeting(game,players[1].id),/déjà en cours/);
+ const msg=sendMeetingMessage(game,players[1].id,"  Je   l'ai vu près du corps  ");
+ assert.equal(msg.text,"Je l'ai vu près du corps");
+ players[2].alive=false;
+ // Fantôme : il parle dans le canal des morts, invisible pour les vivants.
+ const ghostMsg=sendMeetingMessage(game,players[2].id,"bouh");
+ assert.equal(ghostMsg.ghost,true);
+ assert.equal(publicGame(game,players[0].id).meeting.messages.some(m=>m.text==="bouh"),false);
+ game.meeting.discussionEndsAt=Date.now()-1;
+ vote(game,players[0].id,players[3].id);
+ const view=publicGame(game,players[1].id);
+ assert.deepEqual(view.meeting.votedIds,[players[0].id]);
+ assert.equal(view.meeting.yourVote,null);
+ // Le choix des autres n'est pas révélé avant la fin de la réunion.
+ assert.equal(JSON.stringify(view.meeting).includes('"target"'),false);
+ assert.equal(view.meeting.messages.length,1);
+ assert.equal(view.meeting.reporterNickname,players[0].nickname);
+ resolveMeeting(game);
+ assert.equal(game.lastMeetingResult.eliminatedId,players[3].id);
+ assert.equal(game.lastMeetingResult.votes[0].targetNickname,players[3].nickname);
+ // Une seule réunion d'urgence par joueur et par partie.
+ assert.throws(()=>callEmergencyMeeting(game,players[0].id),/déjà utilisé/);
+});
+test("résultat de vote : égalité, révélation Méchant, poids du Juge",()=>{
+ const game=createGame(room()),players=game.players;
+ for(const pl of players)game.roles[pl.id]={role:"Équipier",team:"good"};
+ game.roles[players[1].id]={role:"Tueur classique",team:"evil"};
+ game.roles[players[0].id]={role:"Juge",team:"good"};
+ game.meeting={id:"m1",kind:"report",reportedBy:players[2].id,startedAt:Date.now(),discussionEndsAt:Date.now()-1,endsAt:Date.now()+30000,votes:{},messages:[]};
+ vote(game,players[0].id,players[1].id); // Juge : poids 2
+ vote(game,players[2].id,players[3].id);
+ vote(game,players[3].id,players[4].id);
+ resolveMeeting(game);
+ assert.equal(game.lastMeetingResult.eliminatedId,players[1].id);
+ assert.equal(game.lastMeetingResult.wasEvil,true);
+ assert.equal(game.lastMeetingResult.votes.find(v=>v.voterId===players[0].id).weight,2);
+ const game2=createGame(room()),p2=game2.players;
+ for(const pl of p2)game2.roles[pl.id]={role:"Équipier",team:"good"};
+ game2.meeting={id:"m2",kind:"report",reportedBy:p2[0].id,startedAt:Date.now(),discussionEndsAt:Date.now()-1,endsAt:Date.now()+30000,votes:{},messages:[]};
+ vote(game2,p2[0].id,p2[1].id);vote(game2,p2[2].id,p2[3].id);
+ resolveMeeting(game2);
+ assert.equal(game2.lastMeetingResult.tie,true);
+ assert.equal(game2.lastMeetingResult.eliminatedId,null);
+ assert.ok(p2[1].alive&&p2[3].alive);
 });
 test("les bots avancent leurs tâches ou actions sans erreur",()=>{
  const game=createGame(room());assert.doesNotThrow(()=>botTurn(game));assert.ok(game.turn===1);
@@ -393,10 +449,10 @@ test("la victoire par les tâches reste possible après la mort d'un gentil",()=
  const game=createGame(room());
  const goods=game.players.filter(p=>game.roles[p.id].team==="good");
  assert.ok(goods.length>=2);
- // Un gentil meurt avec toutes ses tâches non faites.
+ // Un gentil meurt avec toutes ses tâches non faites : il devient fantôme actif.
  goods[0].alive=false;
- // Les gentils en vie terminent toutes leurs tâches sur place.
- for(const good of goods.slice(1)){
+ // Les gentils en vie terminent leurs tâches, puis le fantôme termine les siennes.
+ for(const good of goods){
    for(const task of game.tasks[good.id]){
      good.x=task.x;good.y=task.y;
      if(game.status==="playing")completeTask(game,good.id,task.id);
@@ -404,6 +460,72 @@ test("la victoire par les tâches reste possible après la mort d'un gentil",()=
  }
  assert.equal(game.status,"finished");
  assert.equal(game.winner,"good");
+});
+
+test("fantôme actif : tâches comptées, murs traversés, invisible pour les vivants",()=>{
+ const game=createGame(room());
+ const good=game.players.find(p=>game.roles[p.id].team==="good");
+ const living=game.players.find(p=>p.id!==good.id&&p.alive);
+ good.alive=false;
+ // Invisible pour un vivant, visible pour lui-même et pour un spectateur.
+ assert.equal(publicGame(game,living.id).players.some(p=>p.id===good.id),false);
+ const ownView=publicGame(game,good.id);
+ assert.equal(ownView.youAreGhost,true);
+ assert.equal(ownView.players.find(p=>p.id===good.id).ghost,true);
+ assert.equal(publicGame(game,"spectateur-1").players.some(p=>p.id===good.id),true);
+ // Il traverse les obstacles : ligne droite à travers la carte acceptée.
+ good.x=100;good.y=100;good.lastMoveAt=0;
+ movePlayer(game,good.id,180,160);
+ assert.equal(good.x,180);
+ // Sa tâche terminée en fantôme compte dans la progression.
+ const task=game.tasks[good.id][0];
+ good.x=task.x;good.y=task.y;
+ const before=game.taskProgress;
+ const result=completeTask(game,good.id,task.id);
+ assert.equal(result.task.completed,true);
+ assert.equal(game.taskProgress,before+1);
+ assert.equal(result.totalTasks,game.players.filter(p=>game.roles[p.id].team==="good").length*6);
+});
+
+test("fantôme : ni vote, ni signalement, ni pouvoir, chat séparé des vivants",()=>{
+ const game=createGame(room());
+ for(const pl of game.players)game.roles[pl.id]={role:"Équipier",team:"good"};
+ game.roles[game.players[4].id]={role:"Tueur classique",team:"evil"};
+ const ghost=game.players[0],living=game.players[1];
+ ghost.alive=false;
+ game.bodies.push({id:"body-ghost",reported:false,x:300,y:300});
+ assert.throws(()=>reportBody(game,ghost.id,"body-ghost"),/Signalement impossible/);
+ assert.throws(()=>callEmergencyMeeting(game,ghost.id),/impossible/);
+ assert.throws(()=>useRolePower(game,ghost.id,"protect",living.id),/indisponible/);
+ assert.throws(()=>eliminatePlayer(game,ghost.id,living.id),/indisponible/);
+ assert.throws(()=>startSabotage(game,ghost.id,"electricite"),/indisponible/);
+ callEmergencyMeeting(game,living.id);
+ const ghostMsg=sendMeetingMessage(game,ghost.id,"Je sais qui c'est !");
+ assert.equal(ghostMsg.ghost,true);
+ sendMeetingMessage(game,living.id,"Qui a vu quelque chose ?");
+ // Le vivant ne voit pas le message du fantôme ; le fantôme voit les deux.
+ const livingView=publicGame(game,living.id);
+ assert.equal(livingView.meeting.messages.length,1);
+ assert.equal(livingView.meeting.messages[0].ghost,false);
+ assert.equal(publicGame(game,ghost.id).meeting.messages.length,2);
+ game.meeting.discussionEndsAt=Date.now()-1;
+ assert.throws(()=>vote(game,ghost.id,"skip"),/Vote indisponible/);
+});
+
+test("bot fantôme gentil : il flotte vers sa tâche et la termine",()=>{
+ const game=createGame(room());
+ const bot=game.players.find(p=>p.isBot);
+ game.roles[bot.id]={role:"Équipier",team:"good"};
+ if(!game.tasks[bot.id])game.tasks[bot.id]=[{id:"t-ghost",name:"Tester",room:"Cour",x:500,y:350,completed:false}];
+ const task=game.tasks[bot.id].find(t=>!t.completed);
+ // Une seule tâche restante : le bot fantôme vise forcément celle-ci.
+ for(const t of game.tasks[bot.id])if(t!==task)t.completed=true;
+ bot.alive=false;bot.x=task.x-40;bot.y=task.y;
+ const before=game.taskProgress;
+ botTurn(game);
+ assert.equal(task.completed,true);
+ // L'autre bot peut aussi terminer une tâche pendant le même tour.
+ assert.ok(game.taskProgress>=before+1);
 });
 
 test("les skins équipés suivent le joueur jusqu'à la partie",()=>{
