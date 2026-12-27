@@ -6,10 +6,11 @@ Jeu de déduction sociale multijoueur original du studio CAT AND COW : client we
 ## État actuel (26 décembre 2026)
 - **Client** (`client/`) : menu responsive bleu/violet/cyan, Canvas 2D vue du dessus, caméra suiveuse, personnages chat/vache animés (marche, hologramme, corps, marqueurs de tâches, obstacles dessinés), contrôles tactiles et clavier, entraînement local, réglages (sons, musique, vibrations, vitesse) sauvegardés sur l'appareil et sur le compte.
 - **Serveur** (`server/index.js`) : HTTP natif Node ≥ 20, API JSON, Server-Sent Events pour la synchronisation salon/partie, limitation de débit par IP, protection CSRF par en-tête `X-CK-Client`, en-têtes de sécurité.
+- **Cartes** (`server/maps.js`) : 9 cartes 1000x700 (école, hôtel, monde sous-marin + station spatiale chat, château hanté, plage et port, forêt enchantée, centre commercial, laboratoire secret), salles étiquetées, obstacles/collisions, tâches thématiques, spawns, passages de l'Ingénieur et points de sabotage par carte ; le client dessine depuis les données envoyées par le serveur.
 - **Moteur** (`server/game-engine.js`) : 22 rôles (16 validés du document officiel + Juge, Médecin, Ingénieur, Scientifique, Sniper, Dodo gardés sur décision du créateur), tâches localisées sur la carte, sabotages/réparations, éliminations avec délais et portées, pouvoirs validés côté serveur, réunions et votes, victoires gentils/méchants/neutres (Dodo, Pélican), collisions avec les décors, bots facile → démon qui vont à leurs objectifs, utilisent leurs pouvoirs, signalent les corps et votent selon des indices publics.
 - **Salons** : 4 à 20 joueurs, publics/privés, code à 6 caractères, bots configurables, prêt, retrait par l'hôte, invitations entre comptes, spectateurs en lecture seule, reconnexion par session restaurée après rechargement.
 - **Mode invité** : créer/rejoindre un salon et lancer une vraie partie multijoueur sans compte et sans base, pseudo temporaire. Comptes, boutique, passe, amis et progression exigent PostgreSQL.
-- **Comptes et progression** (PostgreSQL) : inscription/connexion (scrypt, cookie HttpOnly SameSite=Lax, Secure en production), profil, historique, boutique (skins, animaux, accessoires, décorations de lobby), inventaire/équipement par catégorie, amis et invitations, passe 27 niveaux avec récompenses réclamables, classement public, XP et Cataris après match.
+- **Comptes et progression** (PostgreSQL) : inscription/connexion (scrypt, cookie HttpOnly SameSite=Lax, Secure en production), profil, historique, boutique (skins, animaux, accessoires, décorations de lobby ; vitrine « Boutique du jour » automatique : 6 articles en promo -20 %/-30 %/-50 % calculés côté serveur depuis la date Europe/Paris dans `server/daily-shop.js`, changement à minuit sans cron ni redéploiement, prix promo appliqué à l'achat par le serveur, récompenses du passe exclues), inventaire/équipement par catégorie, amis et invitations, passe 27 niveaux avec récompenses réclamables, classement public, XP et Cataris après match.
 - **Persistance** : schéma idempotent `database/schema.sql` appliqué au démarrage si `DATABASE_URL` est définie ; salons/parties/événements sauvegardés, parties en cours restaurées au redémarrage. Sans base, routes de compte en 503 propre et mode invité jouable (salons en mémoire).
 - **Tests** : `npm run check` + `npm test` (moteur et serveur, dont parcours multijoueur invité à deux clients sans base).
 
@@ -28,7 +29,7 @@ Jeu de déduction sociale multijoueur original du studio CAT AND COW : client we
 ## Phases du document officiel
 1. Architecture et fondations — fait.
 2. Personnage, déplacements, caméra — fait.
-3. Carte et environnement — fait (3 cartes, collisions).
+3. Carte et environnement — fait (9 cartes dans `server/maps.js`, géométries/tâches/obstacles propres à chacune, collisions, sélection par le créateur).
 4. Tâches et gameplay — fait.
 5. Rôles — fait (22 rôles testés).
 6. Multijoueur et serveur — fait (salons, codes, invitations, spectateurs, reconnexion, invité).

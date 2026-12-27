@@ -489,3 +489,16 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
  .vote-card{min-height:108px}
  .lobby-messages{max-height:120px}
 }
+
+/* Boutique du jour : vitrine automatique quotidienne, promos et compte à rebours. */
+.daily-shop{margin:14px 0 6px;padding:14px;border:1px solid #ffd740;border-radius:14px;background:linear-gradient(155deg,#311b92,#12082e);box-shadow:0 4px 0 rgba(0,0,0,.28)}
+.daily-shop-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.daily-shop-head h2{margin:0;font-size:19px;color:#ffd740}
+.daily-countdown{padding:6px 10px;border:1px solid #7c4dff;border-radius:999px;background:#12082e;color:#80deea;font-size:11px;font-weight:900;white-space:nowrap}
+.daily-shop-note{margin:8px 0 12px;color:#c5cae9;font-size:11px}
+.daily-card{border-color:#ffd740}
+.daily-card .skin-art{position:relative}
+.daily-badge{position:absolute;top:8px;right:8px;padding:4px 8px;border-radius:999px;background:#ff4081;color:#fff;font-size:12px;font-weight:1000;box-shadow:0 2px 0 rgba(0,0,0,.35)}
+.daily-new{position:absolute;top:8px;left:8px;padding:4px 8px;border-radius:999px;background:#00e5ff;color:#12082e;font-size:9px;font-weight:1000;letter-spacing:.08em}
+.daily-old-price{color:#9fa8da;font-weight:700}
+@media(max-width:620px){.daily-shop{padding:10px}.daily-shop-head h2{font-size:16px}.daily-countdown{font-size:10px}}

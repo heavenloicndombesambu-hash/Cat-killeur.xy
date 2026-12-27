@@ -1,5 +1,7 @@
 // Moteur autoritaire de partie CAT KILLEUR. Les décisions importantes sont validées par le serveur.
 import { randomUUID } from "node:crypto";
+import { MAP_CATALOG, MAP_NAMES, getMap, normalizeMapName, publicMapData, mapCatalogSummary } from "./maps.js";
+export { MAP_CATALOG, MAP_NAMES, getMap, normalizeMapName, publicMapData, mapCatalogSummary };
 
 export const ROLE_CATALOG = Object.freeze({
   good:["Équipier","Détective","Médecin","Ingénieur","Juge","Shérif","Scientifique","Protecteur","Infirmier","Inspecteur","Journaliste"],
@@ -21,46 +23,21 @@ export function normalizeRoomSettings(input={}){
   if(!enabledRoles.some(r=>ROLE_CATALOG.good.includes(r)))throw new Error("Il faut au moins un rôle Gentil activé pour jouer.");
   return {discussionSeconds,voteSeconds,enabledRoles};
 }
-// Chaque tâche a un point précis sur la carte (dans une pièce cohérente, hors obstacle) :
-// il faut s'en approcher pour la terminer.
-const TASKS = Object.freeze([
-  {id:"classer-livres",name:"Classer les livres",room:"Bibliothèque",reward:1,x:163,y:185},
-  {id:"reparer-lumiere",name:"Réparer la lumière",room:"Couloir",reward:1,x:500,y:120},
-  {id:"ranger-cantine",name:"Ranger la cantine",room:"Cantine",reward:1,x:837,y:185},
-  {id:"arroser-plantes",name:"Arroser les plantes",room:"Cour",reward:1,x:500,y:485},
-  {id:"nettoyer-aquarium",name:"Nettoyer l'aquarium",room:"Salle humide",reward:1,x:163,y:615},
-  {id:"trier-cahiers",name:"Trier les cahiers",room:"Salle 1",reward:1,x:70,y:60},
-  {id:"reparer-horloge",name:"Régler l'horloge",room:"Salle 2",reward:1,x:837,y:60},
-  {id:"ranger-cartons",name:"Ranger les cartons",room:"Réserve",reward:1,x:837,y:615}
-]);
-// Obstacles de la carte 1000x700, alignés sur ce que dessine le client :
-// les bureaux des 4 pièces des coins, la fontaine centrale et les arbres.
-// La fontaine (ellipse) et les arbres (cercles) sont approchés par des rectangles.
+// Cartes : voir server/maps.js (9 cartes, géométries et tâches propres).
+// Compatibilité : obstacles/tâches de la carte par défaut.
+const TASKS = getMap().tasks;
 export const PLAYER_RADIUS = 14;
-export const MAP_OBSTACLES = Object.freeze((() => {
-  const obstacles = [];
-  for (const room of [{x:28,y:28},{x:702,y:28},{x:28,y:452},{x:702,y:452}]) {
-    for (let i=0;i<3;i++) obstacles.push({x:room.x+34+i*66,y:room.y+72,w:42,h:26,label:"Bureau"});
-  }
-  obstacles.push({x:500-68,y:350-43,w:136,h:86,label:"Fontaine"});
-  for (const [cx,cy] of [[315,90],[680,100],[320,590],[680,585],[900,350],[100,350]]) {
-    obstacles.push({x:cx-17,y:cy-17,w:34,h:34,label:"Arbre"});
-  }
-  return obstacles.map(o=>Object.freeze(o));
-})());
-// Destinations du passage technique de l'Ingénieur : toutes hors obstacle.
-const VENT_DESTINATIONS = Object.freeze([
-  {x:70,y:60},{x:930,y:60},{x:70,y:640},{x:930,y:640},{x:500,y:180}
-]);
+export const MAP_OBSTACLES = getMap().obstacles;
+export function gameMap(game){ return getMap(game?.map); }
 const TASK_RANGE = 190;
 // Un point est bloqué s'il est dans un obstacle élargi du rayon du joueur.
-function pointInObstacle(x,y,margin=PLAYER_RADIUS){
-  return MAP_OBSTACLES.some(o=>x>o.x-margin&&x<o.x+o.w+margin&&y>o.y-margin&&y<o.y+o.h+margin);
+function pointInObstacle(x,y,margin=PLAYER_RADIUS,map=getMap()){
+  return map.obstacles.some(o=>x>o.x-margin&&x<o.x+o.w+margin&&y>o.y-margin&&y<o.y+o.h+margin);
 }
 // Vrai si le segment traverse l'intérieur d'un obstacle élargi du rayon du joueur.
 // Frôler un bord est permis, et un joueur déjà dans un obstacle peut en sortir.
-function segmentBlocked(x1,y1,x2,y2){
-  for (const o of MAP_OBSTACLES) {
+function segmentBlocked(x1,y1,x2,y2,map=getMap()){
+  for (const o of map.obstacles) {
     const minX=o.x-PLAYER_RADIUS,maxX=o.x+o.w+PLAYER_RADIUS,minY=o.y-PLAYER_RADIUS,maxY=o.y+o.h+PLAYER_RADIUS;
     const startInside=x1>minX&&x1<maxX&&y1>minY&&y1<maxY;
     const endInside=x2>minX&&x2<maxX&&y2>minY&&y2<maxY;
@@ -84,13 +61,14 @@ function segmentBlocked(x1,y1,x2,y2){
   return false;
 }
 // Point de spawn garanti hors obstacle (tirage rejeté, repli sur des points sûrs).
-function safeSpawn(index){
+function safeSpawn(index,map=getMap()){
+  const spawns=map.spawns?.length?map.spawns:getMap().spawns;
+  if(index<spawns.length&&!pointInObstacle(spawns[index].x,spawns[index].y,PLAYER_RADIUS,map))return {...spawns[index]};
   for (let attempt=0;attempt<60;attempt++) {
-    const x=Math.round(100+Math.random()*800),y=Math.round(100+Math.random()*500);
-    if (!pointInObstacle(x,y)) return {x,y};
+    const x=Math.round(60+Math.random()*880),y=Math.round(60+Math.random()*580);
+    if (!pointInObstacle(x,y,PLAYER_RADIUS,map)) return {x,y};
   }
-  const fallbacks=[{x:500,y:180},{x:400,y:180},{x:600,y:180},{x:500,y:520},{x:400,y:520},{x:600,y:520}];
-  return fallbacks[index%fallbacks.length];
+  return {...spawns[index%spawns.length]};
 }
 const EVIL_BY_COUNT = [[6,1],[10,2],[15,3],[20,4]];
 const now = () => Date.now();
@@ -101,6 +79,7 @@ export function createGame(room) {
   if (!room || room.players.length < 4) throw new Error("Il faut au moins 4 joueurs pour commencer.");
   if (room.players.some(p=>!p.ready && !p.isBot)) throw new Error("Tous les joueurs humains doivent être prêts.");
   const settings=normalizeRoomSettings(room.settings);
+  const map=getMap(room.map);
   const humans=room.players.filter(p=>!p.isBot);
   const playerCount=room.players.length;
   const evilCount=EVIL_BY_COUNT.find(([limit])=>playerCount<=limit)?.[1]??4;
@@ -121,10 +100,10 @@ export function createGame(room) {
   for(const p of good)roles[p.id]={role:roleFor(p,"good"),team:"good"};
   const taskCount=6;
   const assignments={};
-  for(const p of good){assignments[p.id]=shuffle(TASKS).slice(0,taskCount).map(t=>({...t,completed:false}));}
+  for(const p of good){assignments[p.id]=shuffle(map.tasks).slice(0,taskCount).map(t=>({...t,completed:false}));}
   return {
-    id:randomUUID(),roomCode:room.code,map:room.map,status:"playing",startedAt:now(),settings,
-    players:room.players.map((p,index)=>({id:p.id,nickname:p.nickname,accountId:p.accountId||null,cosmetics:p.cosmetics||{skinId:null,petId:null,accessoryId:null,decorationId:null},isBot:!!p.isBot,difficulty:p.difficulty||"normal",alive:true,lives:2,...safeSpawn(index),lastActionAt:now()})),
+    id:randomUUID(),roomCode:room.code,map:map.name,status:"playing",startedAt:now(),settings,
+    players:room.players.map((p,index)=>({id:p.id,nickname:p.nickname,accountId:p.accountId||null,cosmetics:p.cosmetics||{skinId:null,petId:null,accessoryId:null,decorationId:null},isBot:!!p.isBot,difficulty:p.difficulty||"normal",alive:true,lives:2,...safeSpawn(index,map),lastActionAt:now()})),
     roles, tasks:assignments, taskProgress:0, totalTasks:good.length*taskCount,
     bodies:[], holograms:[], articles:[], judgePowerUsed:{}, emergencyUsed:{}, meeting:null, lastMeetingResult:null, sabotage:null, events:[], winner:null, turn:0
   };
@@ -135,12 +114,12 @@ export function publicGame(game,viewerId) {
   // Fantômes actifs : un mort n'est visible que par les morts, les spectateurs et lui-même.
   const viewerSeesGhosts=!viewer||!viewer.alive;
   return {
-    id:game.id,roomCode:game.roomCode,map:game.map,status:game.status,settings:normalizeRoomSettings(game.settings),
+    id:game.id,roomCode:game.roomCode,map:gameMap(game).name,mapData:publicMapData(game.map),status:game.status,settings:normalizeRoomSettings(game.settings),
     players:game.players.filter(p=>(p.id===viewerId||!(p.invisibleUntil>now()))&&(p.alive||viewerSeesGhosts)).map(p=>({id:p.id,nickname:p.disguiseUntil>now()&&p.disguiseName?p.disguiseName:p.nickname,isBot:p.isBot,alive:p.alive,ghost:!p.alive,x:p.x,y:p.y,disguised:!!(p.disguiseUntil>now()),cosmetics:p.cosmetics||{skinId:null,petId:null,accessoryId:null,decorationId:null}})),
     youAreGhost:!!viewer&&!viewer.alive,
     yourRole:viewerRole?{...viewerRole}:null,
     yourTasks:game.tasks[viewerId]||[],yourStolenRole:game.players.find(p=>p.id===viewerId)?.stolenUntil>now()?game.players.find(p=>p.id===viewerId)?.stolenRole:null,yourGuessesUsed:game.players.find(p=>p.id===viewerId)?.guessesUsed||0,yourGuessMistakes:game.players.find(p=>p.id===viewerId)?.guessMistakes||0,yourLives:game.players.find(p=>p.id===viewerId)?.lives??null,killCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.killReadyAt||0,yourPowerCooldownEndsAt:game.players.find(p=>p.id===viewerId)?.powerReadyAt||0,taskProgress:game.taskProgress,totalTasks:effectiveTotalTasks(game),
-    obstacles:MAP_OBSTACLES.map(o=>({...o})),
+    obstacles:gameMap(game).obstacles.map(o=>({...o})),
     bodies:game.bodies.map(b=>({id:b.id,reported:b.reported,x:Number.isFinite(b.x)?b.x:null,y:Number.isFinite(b.y)?b.y:null})),holograms:(game.holograms||[]).filter(h=>h.expiresAt>now()).map(h=>({id:h.id,x:h.x,y:h.y,ownerId:h.ownerId,path:h.path,createdAt:h.createdAt,expiresAt:h.expiresAt})),
     articles:(game.articles||[]).slice(-3).map(a=>({id:a.id,at:a.at,text:a.text})),
     meeting:game.meeting?{id:game.meeting.id,kind:game.meeting.kind||"report",reportedBy:game.meeting.reportedBy||null,reporterNickname:game.players.find(p=>p.id===game.meeting.reportedBy)?.nickname||null,startedAt:game.meeting.startedAt,discussionEndsAt:game.meeting.discussionEndsAt||game.meeting.startedAt,endsAt:game.meeting.endsAt,discussionSeconds:game.meeting.discussionSeconds??12,voteSeconds:game.meeting.voteSeconds??48,submitted:Object.keys(game.meeting.votes).length,votedIds:Object.keys(game.meeting.votes),aliveCount:game.players.filter(p=>p.alive).length,yourVote:game.meeting.votes[viewerId]?.target||null,messages:(game.meeting.messages||[]).filter(m=>viewerSeesGhosts||!m.ghost).map(m=>({...m}))}:null,
@@ -172,7 +151,7 @@ export function movePlayer(game,playerId,x,y){
   if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>1000||y<0||y>700)throw new Error("Position invalide.");
   if(Math.hypot(x-player.x,y-player.y)>115)throw new Error("Déplacement trop rapide.");
   if(now()-(player.lastMoveAt||0)<70)throw new Error("Déplacement trop rapide.");
-  if(player.alive&&segmentBlocked(player.x,player.y,x,y))throw new Error("Un obstacle bloque le passage.");
+  if(player.alive&&segmentBlocked(player.x,player.y,x,y,gameMap(game)))throw new Error("Un obstacle bloque le passage.");
   player.x=x;player.y=y;player.lastActionAt=now();player.lastMoveAt=now();event(game,"move",{playerId,x,y});return player;
 }
 export function completeTask(game,playerId,taskId){
@@ -268,7 +247,7 @@ export function useRolePower(game,playerId,power,targetId,guessRole){
   }
   if(power==="vent"){
     if(role!=="Ingénieur")throw new Error("Ce rôle ne possède pas ce pouvoir.");
-    const destinations=VENT_DESTINATIONS;
+    const destinations=gameMap(game).vents;
     const dest=destinations.reduce((best,p)=>Math.hypot(p.x-player.x,p.y-player.y)>Math.hypot(best.x-player.x,best.y-player.y)?p:best,destinations[0]);
     player.x=dest.x;player.y=dest.y;player.powerReadyAt=nowAt+45000;event(game,"vent",{playerId,x:dest.x,y:dest.y});return {type:"vent",cooldownEndsAt:player.powerReadyAt};
   }
@@ -449,17 +428,16 @@ const BOT_PROFILES = Object.freeze({
   impossible:{skill:0.86,speed:110,perception:225,reaction:0.9},
   demon:{skill:0.95,speed:115,perception:250,reaction:0.97}
 });
-const SABOTAGE_POINTS = Object.freeze({cantine:{x:837,y:185},electricite:{x:500,y:120}});
 const dist = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 function botProfile(bot){return BOT_PROFILES[bot.difficulty]??BOT_PROFILES.normal;}
 function otherAlive(game,bot){return game.players.filter(p=>p.alive&&p.id!==bot.id);}
 function nearestOf(bot,players){return [...players].sort((a,b)=>dist(bot,a)-dist(bot,b))[0]||null;}
 
 // Chemin sur une grille de 50px (A*) quand la ligne droite est bloquée par un obstacle.
-function findBotPath(start,goal){
-  if(!segmentBlocked(start.x,start.y,goal.x,goal.y))return [{x:goal.x,y:goal.y}];
+function findBotPath(start,goal,map=getMap()){
+  if(!segmentBlocked(start.x,start.y,goal.x,goal.y,map))return [{x:goal.x,y:goal.y}];
   const cols=20,rows=14,node=(i,j)=>({i,j,x:25+i*50,y:25+j*50});
-  const free=n=>!pointInObstacle(n.x,n.y,PLAYER_RADIUS+2);
+  const free=n=>!pointInObstacle(n.x,n.y,PLAYER_RADIUS+2,map);
   const nearestFree=point=>{
     let best=null,bestDist=Infinity;
     for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){const n=node(i,j);if(free(n)&&dist(point,n)<bestDist){best=n;bestDist=dist(point,n);}}
@@ -494,21 +472,21 @@ function findBotPath(start,goal){
   while(cursor){path.unshift({x:cursor.x,y:cursor.y});cursor=nodes.get(cameFrom.get(key(cursor)));}
   // Dernier tronçon vers le but exact s'il est dégagé et hors obstacle.
   const last=path[path.length-1];
-  if(!pointInObstacle(goal.x,goal.y)&&!segmentBlocked(last.x,last.y,goal.x,goal.y))path.push({x:goal.x,y:goal.y});
+  if(!pointInObstacle(goal.x,goal.y,PLAYER_RADIUS,map)&&!segmentBlocked(last.x,last.y,goal.x,goal.y,map))path.push({x:goal.x,y:goal.y});
   return path;
 }
 // Déplacement interne respectant les collisions, avec glissement le long des obstacles
 // (essaie le vecteur complet, puis x seul, puis y seul) si un tronçon est bloqué.
 function moveBotTowards(game,bot,goal,profile,actions,stopDistance=0){
   if(dist(bot,goal)<=stopDistance)return 0;
-  const waypoints=findBotPath(bot,goal);
+  const map=gameMap(game);const waypoints=findBotPath(bot,goal,map);
   let budget=profile.speed,moved=0;
   for(let step=0;step<24&&budget>1;step++){
     while(waypoints.length>1&&dist(bot,waypoints[0])<4)waypoints.shift();
     if(!waypoints.length)break;
     // Vise le point de chemin le plus lointain visible en ligne droite.
     let targetIndex=0;
-    for(let i=waypoints.length-1;i>=0;i--){if(!segmentBlocked(bot.x,bot.y,waypoints[i].x,waypoints[i].y)){targetIndex=i;break;}}
+    for(let i=waypoints.length-1;i>=0;i--){if(!segmentBlocked(bot.x,bot.y,waypoints[i].x,waypoints[i].y,map)){targetIndex=i;break;}}
     const target=waypoints[targetIndex];
     const toTarget=dist(bot,target);
     if(toTarget<1){waypoints.splice(0,targetIndex+1);continue;}
@@ -517,7 +495,7 @@ function moveBotTowards(game,bot,goal,profile,actions,stopDistance=0){
     if(advance<=0.5)break;
     const candidate={x:bot.x+(target.x-bot.x)/toTarget*advance,y:bot.y+(target.y-bot.y)/toTarget*advance};
     const attempts=[candidate,{x:candidate.x,y:bot.y},{x:bot.x,y:candidate.y}];
-    const chosen=attempts.find(p=>dist(bot,p)>0.5&&!segmentBlocked(bot.x,bot.y,p.x,p.y));
+    const chosen=attempts.find(p=>dist(bot,p)>0.5&&!segmentBlocked(bot.x,bot.y,p.x,p.y,map));
     if(!chosen)break;
     const stepDistance=dist(bot,chosen);
     bot.x=Math.round(chosen.x*10)/10;bot.y=Math.round(chosen.y*10)/10;
@@ -536,9 +514,9 @@ function botWander(game,bot,profile,actions){
     bot.botWander=null;
     for(let attempt=0;attempt<30&&!bot.botWander;attempt++){
       const point={x:Math.round(60+Math.random()*880),y:Math.round(60+Math.random()*580)};
-      if(!pointInObstacle(point.x,point.y))bot.botWander=point;
+      if(!pointInObstacle(point.x,point.y,PLAYER_RADIUS,gameMap(game)))bot.botWander=point;
     }
-    if(!bot.botWander){const task=pick(TASKS);bot.botWander={x:task.x,y:task.y};}
+    if(!bot.botWander){const task=pick(gameMap(game).tasks);bot.botWander={x:task.x,y:task.y};}
   }
   moveBotTowards(game,bot,bot.botWander,profile,actions);
 }
@@ -741,9 +719,12 @@ function styleBotText(bot,text){
   if(style===3&&Math.random()<0.45&&!/\p{Extended_Pictographic}/u.test(out))out+=" "+pick(["🐱","👀","😅","🐾"]);
   return out.slice(0,160);
 }
-function roomNameAt(x,y){
+function roomNameAt(game,x,y){
   if(!Number.isFinite(x)||!Number.isFinite(y))return "la carte";
-  return [...TASKS].sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0].room;
+  const map=gameMap(game);
+  const inside=map.rooms.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h);
+  if(inside)return inside.name.charAt(0)+inside.name.slice(1).toLocaleLowerCase("fr");
+  return [...map.tasks].sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0].room;
 }
 function botLastCompletedTask(game,bot){
   const done=[...game.events].reverse().find(item=>item.type==="task"&&item.playerId===bot.id);
@@ -776,7 +757,7 @@ function composeBotChat(game,bot,kind){
   const victim=body?game.players.find(p=>p.id===body.playerId):null;
   const vars={
     victim:victim?.nickname||"un joueur",
-    room:body&&Number.isFinite(body.x)?roomNameAt(body.x,body.y):roomNameAt(bot.x,bot.y),
+    room:body&&Number.isFinite(body.x)?roomNameAt(game,body.x,body.y):roomNameAt(game,bot.x,bot.y),
     name:"",task:""
   };
   const pickFrom=bank=>fillBotTemplate(pick(BOT_CHAT[bank]),vars);
@@ -796,7 +777,7 @@ function composeBotChat(game,bot,kind){
   }
   if(role?.role==="Dodo"&&Math.random()<0.55)return pickFrom("dodo");
   if(kind==="defend"){
-    vars.room=botIsDeceptive(game,bot)?botFakeTaskPoint(game,bot).room:roomNameAt(bot.x,bot.y);
+    vars.room=botIsDeceptive(game,bot)?botFakeTaskPoint(game,bot).room:roomNameAt(game,bot.x,bot.y);
     const other=nearestOf(bot,otherAlive(game,bot));
     vars.name=other?.nickname||"quelqu'un";
     return pickFrom(botIsDeceptive(game,bot)?"defendEvil":"defend");
@@ -805,7 +786,7 @@ function composeBotChat(game,bot,kind){
     const suspect=botAccuseTarget(game,bot);
     if(!suspect)return pickFrom("unsure");
     vars.name=suspect.target.nickname;
-    vars.room=body&&Number.isFinite(body.x)?roomNameAt(body.x,body.y):roomNameAt(suspect.target.x,suspect.target.y);
+    vars.room=body&&Number.isFinite(body.x)?roomNameAt(game,body.x,body.y):roomNameAt(game,suspect.target.x,suspect.target.y);
     if(kind==="agree")return pickFrom("agree");
     const nearBody=body&&Number.isFinite(body.x)&&dist(suspect.target,body)<200;
     if((bot.suspicion?.[suspect.target.id]||0)>=6)return pickFrom("accuseSure");
@@ -818,7 +799,7 @@ function composeBotChat(game,bot,kind){
     const target=suspect?.target||pick(otherAlive(game,bot));
     if(!target)return pickFrom("unsure");
     vars.name=target.nickname;
-    vars.room=roomNameAt(target.x,target.y);
+    vars.room=roomNameAt(game,target.x,target.y);
     return pickFrom("question");
   }
   if(kind==="unsure")return pickFrom("unsure");
@@ -831,9 +812,9 @@ function composeBotChat(game,bot,kind){
   const done=botLastCompletedTask(game,bot);
   if(done){vars.room=done.room;vars.task=done.name;return pickFrom("alibiTask");}
   const witness=otherAlive(game,bot).filter(p=>dist(bot,p)<230).sort((a,b)=>dist(bot,a)-dist(bot,b))[0];
-  if(witness&&Math.random()<0.55){vars.name=witness.nickname;vars.room=roomNameAt(bot.x,bot.y);return pickFrom("alibiWith");}
+  if(witness&&Math.random()<0.55){vars.name=witness.nickname;vars.room=roomNameAt(game,bot.x,bot.y);return pickFrom("alibiWith");}
   const nextTask=botNearestTask(game,bot);
-  vars.room=nextTask?.room||roomNameAt(bot.x,bot.y);
+  vars.room=nextTask?.room||roomNameAt(game,bot.x,bot.y);
   // Pas encore de tâche terminée : le gentil dit où il était, sans inventer.
   return pickFrom("alibiPlace");
 }
@@ -1060,7 +1041,7 @@ function botTryCompleteTask(game,bot,profile,actions){
 }
 function botTryRepair(game,bot,profile,actions){
   if(!game.sabotage||game.roles[bot.id]?.team==="evil")return false;
-  const point=SABOTAGE_POINTS[game.sabotage.type];
+  const point=gameMap(game).sabotagePoints[game.sabotage.type];
   if(point&&dist(bot,point)>TASK_RANGE)return false;
   if(Math.random()>0.55+profile.skill*0.45)return false;
   try{
@@ -1070,9 +1051,9 @@ function botTryRepair(game,bot,profile,actions){
   }catch{return false;}
 }
 function botFakeTaskPoint(game,bot,far=false){
-  if(far)return [...TASKS].sort((a,b)=>dist(bot,b)-dist(bot,a))[0];
+  const tasks=gameMap(game).tasks;if(far)return [...tasks].sort((a,b)=>dist(bot,b)-dist(bot,a))[0];
   const seed=[...bot.id].reduce((sum,ch)=>sum+ch.charCodeAt(0),0);
-  return TASKS[(game.turn+seed)%TASKS.length];
+  return tasks[(game.turn+seed)%tasks.length];
 }
 function botGhostAct(game,bot,actions){
   // Bot fantôme gentil : il flotte en ligne droite (il traverse les murs)
@@ -1098,7 +1079,7 @@ function botAct(game,bot,actions){
   if(botReportIfSeen(game,bot,profile,actions))return;
   // Réparer un sabotage passe avant les tâches pour les non-méchants.
   if(game.sabotage&&role?.team!=="evil"){
-    const point=SABOTAGE_POINTS[game.sabotage.type];
+    const point=gameMap(game).sabotagePoints[game.sabotage.type];
     if(botTryRepair(game,bot,profile,actions))return;
     if(point)moveBotTowards(game,bot,point,profile,actions,60);
     if(botReportIfSeen(game,bot,profile,actions))return;
@@ -1161,7 +1142,7 @@ function botAct(game,bot,actions){
     if(task&&Number.isFinite(task.x)){
       // L'Ingénieur prend le passage technique s'il le rapproche vraiment de sa tâche.
       if(role?.role==="Ingénieur"&&dist(bot,task)>480&&(bot.powerReadyAt||0)<=now()&&Math.random()<profile.skill){
-        const destination=[...VENT_DESTINATIONS].sort((a,b)=>dist(bot,b)-dist(bot,a))[0];
+        const destination=[...gameMap(game).vents].sort((a,b)=>dist(bot,b)-dist(bot,a))[0];
         if(dist(destination,task)<dist(bot,task)-120){
           try{
             useRolePower(game,bot.id,"vent");

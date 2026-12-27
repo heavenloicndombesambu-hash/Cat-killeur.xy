@@ -152,6 +152,34 @@ ON CONFLICT (id) DO UPDATE SET
   price_cataris=EXCLUDED.price_cataris, description=EXCLUDED.description,
   is_available=TRUE;
 
+
+-- 20 skins supplementaires de la boutique (chat pirate, vampire, ange, etc.).
+INSERT INTO shop_items(id,name,rarity,price_cataris,description,category,is_available) VALUES
+('capitaine-pirate','Capitaine pirate','Épique',4500,'Chapeau de pirate, cache-œil et trésor de Cataris.','skin',TRUE),
+('vampire-minuit','Vampire de minuit','Épique',6000,'Cape noire, col relevé et petites dents pointues.','skin',TRUE),
+('ange-gardien','Ange gardien','Légendaire',15000,'Auréole dorée, ailes blanches et lumière douce.','skin',TRUE),
+('demon-gentil','Démon gentil','Épique',5500,'Cornes rouges et sourire malicieux, costume de chat démon.','skin',TRUE),
+('roi-glaces','Roi des glaces','Légendaire',18000,'Couronne de glace, cape givrée et flocons scintillants.','skin',TRUE),
+('pompier-hero','Pompier héros','Rare',1500,'Casque rouge, veste de secours et courage de chat.','skin',TRUE),
+('policier-chat','Policier chat','Rare',1800,'Casquette bleue, badge doré et regard qui veille.','skin',TRUE),
+('docteur-miaou','Docteur Miaou','Rare',1600,'Blouse blanche, croix rouge et stéthoscope.','skin',TRUE),
+('cowboy-desert','Cow-boy du désert','Rare',1400,'Chapeau de cow-boy, foulard rouge et bottes de sable.','skin',TRUE),
+('super-chat','Super Chat','Légendaire',25000,'Masque de héros, cape rouge et emblème patte.','skin',TRUE),
+('citrouille-halloween','Citrouille d''Halloween','Épique',3500,'Chapeau citrouille, sourire lumineux et feuilles d''automne.','skin',TRUE),
+('pere-noel','Père Noël','Épique',4000,'Bonnet rouge, barbe blanche et hotte de cadeaux.','skin',TRUE),
+('robot-cataris','Robot Cataris','Épique',8000,'Antenne lumineuse, yeux cyan et plaque métallique.','skin',TRUE),
+('ninja-dore','Ninja doré','Légendaire',30000,'Tenue noire et or, bandeau royal et shuriken doré.','skin',TRUE),
+('sirene-lagon','Sirène du lagon','Épique',7000,'Diadème de perles, écailles turquoise et coquillages.','skin',TRUE),
+('fantome-brouillard','Fantôme du brouillard','Rare',2200,'Voile translucide, yeux doux et brume légère.','skin',TRUE),
+('licorne-arc-en-ciel','Licorne arc-en-ciel','Légendaire',22000,'Corne dorée, crinière arc-en-ciel et étoiles.','skin',TRUE),
+('dino-jurassique','Dino jurassique','Épique',6500,'Crête de dinosaure en costume et écailles vertes.','skin',TRUE),
+('abeille-miel','Abeille miel','Rare',1100,'Antennes jaunes, rayures noires et ailes translucides.','skin',TRUE),
+('renard-feu','Renard de feu','Épique',5000,'Petites oreilles de renard en costume, pelage orange et flamme douce.','skin',TRUE)
+ON CONFLICT (id) DO UPDATE SET
+  name=EXCLUDED.name, rarity=EXCLUDED.rarity,
+  price_cataris=EXCLUDED.price_cataris, description=EXCLUDED.description,
+  category=EXCLUDED.category, is_available=TRUE;
+
 -- Animaux, accessoires et decorations de salon achetables en Cataris.
 INSERT INTO shop_items(id,name,rarity,price_cataris,description,category,is_available) VALUES
 ('pet-lapin-neige','Lapin des neiges','Rare',800,'Petit lapin blanc qui te suit partout dans le salon.','pet',TRUE),
