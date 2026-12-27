@@ -34,3 +34,57 @@ test("plein écran et PWA iOS", () => {
   const manifest = JSON.parse(readFileSync(new URL("../client/manifest.webmanifest", import.meta.url), "utf8"));
   assert.equal(manifest.display, "fullscreen");
 });
+
+test("joystick : arrêt net global, pas de déplacement fantôme (27/12)", () => {
+  // Le relâchement est écouté sur tout le document : même si l'écran est reconstruit, ça s'arrête.
+  assert.match(app, /document\.addEventListener\("pointerup",event=>\{if\(event\.pointerId===joystickPointer\)stopJoystick\(\);\}\)/);
+  assert.match(app, /document\.addEventListener\("pointercancel",event=>\{if\(event\.pointerId===joystickPointer\)stopJoystick\(\);\}\)/);
+  assert.match(app, /window\.addEventListener\("blur",stopJoystick\)/);
+  // L'arrêt efface la direction en file et recentre le knob.
+  const stop = app.slice(app.indexOf("function stopJoystick"), app.indexOf("function updateJoystick"));
+  assert.match(stop, /joystickVector=null/);
+  assert.match(stop, /gameMovePending=null/);
+  assert.match(stop, /translate\(-50%,-50%\)/);
+  // Plus d'écoute uniquement sur l'élément joystick détachable.
+  assert.doesNotMatch(app, /joy\.onpointerup/);
+});
+
+test("pas de flash : les positions seules ne reconstruisent pas l'écran (27/12)", () => {
+  assert.match(app, /function liveGameSignature\(game\)/);
+  assert.match(app, /if\(signature===state\.liveSignature\)\{refreshLiveHud\(data\.game\);return;\}/);
+  // Les positions visuelles ne sont effacées qu'à une nouvelle partie.
+  assert.match(app, /if\(state\.renderedGameId!==game\.id\)\{gameVisualPlayers\.clear\(\)/);
+  // L'animation d'entrée ne se rejoue plus à chaque mise à jour.
+  assert.match(css, /\.live-game\{animation:none\}/);
+  // Toast obstacle anti-spam renforcé et messages dédupliqués.
+  assert.match(app, /lastObstacleToast\|\|0\)<6000/);
+  assert.match(app, /const same=toast\.classList\.contains\("show"\)&&toast\.textContent===message/);
+});
+
+test("vue du haut : caméra douce centrée sur le joueur, déplacement libre", () => {
+  assert.match(app, /gameCamera\.x\+=\(targetCamX-gameCamera\.x\)\*\.18/);
+  assert.match(app, /const focusX=meVisual/);
+  // Vitesse proportionnelle à la poussée du joystick.
+  assert.match(app, /joystickVector=len>10\?\[dx,dy,Math\.min\(1,len\/max\)\]:null/);
+  assert.match(app, /speedScale=1/);
+});
+
+test("tous les skins sont adaptables en chat et visibles en partie", () => {
+  const ids = ["roi-solaire","gardien-abysses","dragon-jade","astronaute-nebuleuse","samourai-ecarlate","sorcier-lucioles","chevalier-cristal","ninja-nocturne","botaniste-lunaire","dj-neon","explorateur-jungle","prince-marees","cyber-samourai","detective-vintage","champion-etoiles","gardien-recoltes","alchimiste-dore","yeti-neiges","gardien-temple","patissier-nuage","pharaon-solaire","esprit-aurores"];
+  for (const id of ids) assert.ok(app.includes('"' + id + '"'), id + " sans style chat");
+  assert.match(app, /drawCat\(ctx,visual\.x,visual\.y,palette\[0\],palette\[1\],walkPhase,pl\.id===state\.playerId,pl\.cosmetics\|\|null\)/);
+  assert.match(app, /drawCatPet\(ctx,visual\.x,visual\.y,pl\.cosmetics\?\.petId/);
+  assert.match(app, /drawCatDecoration\(ctx,visual\.x,visual\.y,pl\.cosmetics\?\.decorationId/);
+  // En partie en ligne, tout le monde est un chat (plus de vache alternée).
+  const online = app.slice(app.indexOf("function drawOnlineWorld"), app.indexOf("function dockHtml"));
+  assert.doesNotMatch(online, /drawCow/);
+});
+
+test("boutique : aperçu du chat portant chaque skin", () => {
+  assert.match(app, /data-preview-skin=/);
+  assert.match(app, /function paintSkinPreviews\(root\)/);
+  assert.match(app, /drawCat\(ctx,W\/2,H\/2\+16,palette\[0\],palette\[1\],0\.6,false,cosmetics\)/);
+  assert.match(css, /\.skin-preview\{/);
+  // Aucune mention d'IA dans les textes du jeu.
+  assert.doesNotMatch(app, /chatgpt|intelligence artificielle|généré par/i);
+});

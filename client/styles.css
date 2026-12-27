@@ -235,3 +235,17 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .game-shell:fullscreen .live-stage{height:calc(100dvh - 210px)}
 @media(max-width:620px) and (orientation:portrait){.live-stage{height:58dvh}#game-minimap{width:96px;height:67px;top:40px}#joystick{width:104px;height:104px;left:10px;bottom:58px}.dock-btn{min-width:104px;padding:12px}.meeting-banner{font-size:11px;top:40px}}
 @media(orientation:landscape) and (max-height:520px){.live-stage{height:calc(100dvh - 150px)}#joystick{width:96px;height:96px;bottom:52px}}
+
+/* Aperçus boutique : le chat porte le skin, fini les flashs de reconstruction. */
+.skin-art{height:150px;padding:0;overflow:hidden;background:#12082e}
+.skin-preview{display:block;width:100%;height:100%;object-fit:cover}
+.live-game{animation:none}
+
+/* Panneau d'administration */
+.admin-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid #ffffff22}
+.admin-row-main{display:flex;flex-direction:column;gap:2px;min-width:180px}
+.admin-row-main small{opacity:.75}
+.admin-row-actions{display:flex;flex-wrap:wrap;gap:8px}
+.admin-row-actions .action-button{padding:9px 12px;font-size:12px}
+.admin-badge{display:inline-block;padding:2px 8px;border-radius:999px;background:#f2c66d;color:#173a32;font-size:11px;font-weight:950;vertical-align:middle}
+.admin-badge.banned{background:#ff6b6b;color:#fff}

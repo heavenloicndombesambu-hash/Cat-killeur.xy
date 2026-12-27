@@ -405,3 +405,15 @@ test("la victoire par les tâches reste possible après la mort d'un gentil",()=
  assert.equal(game.status,"finished");
  assert.equal(game.winner,"good");
 });
+
+test("les skins équipés suivent le joueur jusqu'à la partie",()=>{
+ const r=room();
+ r.players[0].cosmetics={skinId:"dragon-jade",petId:"pet-lapin-neige",accessoryId:"accessoire-chapeau-melon",decorationId:"deco-tapis-royal"};
+ const game=createGame(r);
+ const view=publicGame(game,"p0");
+ const me=view.players.find(p=>p.id==="p0");
+ assert.deepEqual(me.cosmetics,{skinId:"dragon-jade",petId:"pet-lapin-neige",accessoryId:"accessoire-chapeau-melon",decorationId:"deco-tapis-royal"});
+ // Sans équipement : valeurs nulles propres, pas d'erreur.
+ const other=view.players.find(p=>p.id==="p1");
+ assert.deepEqual(other.cosmetics,{skinId:null,petId:null,accessoryId:null,decorationId:null});
+});

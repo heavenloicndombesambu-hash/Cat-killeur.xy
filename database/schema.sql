@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS moderation_actions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   actor_id UUID REFERENCES accounts(id),
   target_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  action TEXT NOT NULL CHECK (action IN ('ban','unban','grant_cataris','gift_item')),
+  action TEXT NOT NULL CHECK (action IN ('ban','unban','grant_cataris','gift_item','grant_admin','revoke_admin','cell_7a3')),
   reason TEXT,
   metadata JSONB NOT NULL DEFAULT '{}',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -246,6 +246,39 @@ CREATE TABLE IF NOT EXISTS match_history (
 CREATE INDEX IF NOT EXISTS match_history_account_created_idx ON match_history(account_id,created_at DESC);
 
 CREATE UNIQUE INDEX IF NOT EXISTS match_history_game_account_unique ON match_history(game_id,account_id) WHERE account_id IS NOT NULL;
+
+-- Comptes administrateurs : jamais admin par defaut. Le premier admin est
+-- designe par la variable d'environnement ADMIN_USERNAMES (voir docs/ADMIN.md),
+-- ensuite un admin peut en nommer d'autres depuis le panneau d'administration.
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
+-- Origine du role admin : 'code_7a3' (une des 2 places du code dans le
+-- pseudo), 'panel' (nomme depuis le panneau), 'listed' (ADMIN_USERNAMES).
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS admin_source TEXT;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS admin_code_since TIMESTAMPTZ;
+-- Pseudo exact pour lequel la cellule 7A3 a deja ete imposee : apres les
+-- 2 heures, ce pseudo peut se reconnecter normalement (sans etre admin).
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS admin_code_cell_for TEXT;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'accounts_admin_source_check') THEN
+    ALTER TABLE accounts ADD CONSTRAINT accounts_admin_source_check
+      CHECK (admin_source IS NULL OR admin_source IN ('code_7a3','panel','listed'));
+  END IF;
+END $$;
+
+-- Actions de moderation : ban/unban/cataris existants + nomination admin.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'moderation_actions_action_check'
+      AND pg_get_constraintdef(oid) NOT LIKE '%cell_7a3%'
+  ) THEN
+    ALTER TABLE moderation_actions DROP CONSTRAINT moderation_actions_action_check;
+    ALTER TABLE moderation_actions ADD CONSTRAINT moderation_actions_action_check
+      CHECK (action IN ('ban','unban','grant_cataris','gift_item','grant_admin','revoke_admin','cell_7a3'));
+  END IF;
+END $$;
 
 -- Invitations entre amis vers un salon (expiration 30 minutes cote serveur).
 -- Pas de cle etrangere sur room_code : un salon cree pendant une panne de base
