@@ -43,6 +43,18 @@ async function postJson(base,path,body,headers=CLIENT_HEADERS){
   const response=await fetch(base+path,{method:"POST",headers,body:JSON.stringify(body??{})});
   return {status:response.status,headers:response.headers,data:await response.json()};
 }
+// Les bots du salon répondent avec un délai humain varié : on attend leur
+// message en relisant le salon, comme le fait le client en direct.
+async function waitForRoom(base,code,predicate,timeoutMs=5000){
+  const started=Date.now();
+  let room=null;
+  while(Date.now()-started<timeoutMs){
+    room=(await (await fetch(base+"/api/rooms/"+code)).json()).room;
+    if(predicate(room))return room;
+    await new Promise(resolve=>setTimeout(resolve,150));
+  }
+  return room;
+}
 
 test("sans base : santé, client statique et erreurs propres des routes compte",async t=>{
   const {base,health}=await startServer(t);
@@ -284,12 +296,13 @@ test("chat de salon réel : bots prêts, message joueur, réponse bot, spectateu
   assert.equal(sent.status,201);
   const texts=sent.data.room.chatMessages.map(m=>m.text);
   assert.ok(texts.some(text=>text.includes("Vous êtes prêts")));
-  assert.ok(sent.data.room.chatMessages.some(m=>m.isBot&&/Prêt|prêt|lance|Allez/.test(m.text)),
-    "aucune réponse de bot dans le chat du salon");
-
   // Anti-spam : deux messages collés sont refusés proprement.
   const spam=await postJson(base,"/api/rooms/"+code+"/chat",{...host,text:"encore"});
   assert.equal(spam.status,400);
+
+  const afterReply=await waitForRoom(base,code,room=>room.chatMessages.filter(m=>m.isBot).length>seeded.length);
+  assert.ok(afterReply.chatMessages.some(m=>m.isBot&&/ready|Prêt|prêt|lance|start|Allez/.test(m.text)),
+    "aucune réponse de bot dans le chat du salon");
 
   // Un spectateur ne peut pas parler dans le salon.
   const spectate=await postJson(base,"/api/rooms/"+code+"/spectate",{nickname:"Regardeur"});
@@ -317,7 +330,8 @@ test("chat de salon intelligent : les bots répondent aux questions sur le jeu",
   const asked=await postJson(base,"/api/rooms/"+code+"/chat",
     {...host,text:botName+" que fait le detective ?"});
   assert.equal(asked.status,201);
-  const botReplies=asked.data.room.chatMessages.filter(m=>m.isBot&&m.nickname===botName);
+  const askedRoom=await waitForRoom(base,code,room=>room.chatMessages.some(m=>m.isBot&&m.nickname===botName&&/inspecter/i.test(m.text)));
+  const botReplies=askedRoom.chatMessages.filter(m=>m.isBot&&m.nickname===botName);
   assert.ok(botReplies.some(m=>/inspecter/i.test(m.text)),
     "le bot cité n'a pas expliqué le Détective : "+JSON.stringify(botReplies));
   // Question au groupe : un bot répond sur la carte du salon.
@@ -325,6 +339,7 @@ test("chat de salon intelligent : les bots répondent aux questions sur le jeu",
   const mapAsked=await postJson(base,"/api/rooms/"+code+"/chat",
     {...host,text:"on est sur quelle carte ?"});
   assert.equal(mapAsked.status,201);
-  assert.ok(mapAsked.data.room.chatMessages.some(m=>m.isBot&&/Station spatiale chat/.test(m.text)),
+  const mapRoom=await waitForRoom(base,code,room=>room.chatMessages.some(m=>m.isBot&&/Station spatiale chat/.test(m.text)));
+  assert.ok(mapRoom.chatMessages.some(m=>m.isBot&&/Station spatiale chat/.test(m.text)),
     "aucun bot n'a répondu sur la carte");
 });

@@ -966,20 +966,20 @@ function botVotes(game,actions){
 // Tout passe par sendMeetingMessage, comme les joueurs humains.
 const BOT_CHAT = Object.freeze({
   reporterBody:[
-    "j'ai trouvé {victim} près de {room} 😱",
-    "corps signalé vers {room}, c'est {victim}… qui était par là ?",
+    "body trouvé : {victim} près de {room} 😱 report fait, qui était par là ?",
+    "j'ai report le body de {victim} vers {room}, donnez vos alibis",
     "oh non, {victim} est tombé près de {room} ! vous avez vu quelqu'un ?",
     "je viens de trouver {victim} vers {room}, j'ai signalé direct"
   ],
   reporterEmergency:[
-    "j'ai appuyé sur l'urgence, j'ai un gros doute 🤔",
+    "emergency ! j'ai un gros doute, on discute 🤔",
     "réunion ! quelqu'un se comporte bizarrement, t'étais où {name} ?",
     "stop, on discute : qui a vu quelque chose ?"
   ],
   alibiTask:[
     "moi j'étais à {room}, je viens de finir « {task} » 🔧",
     "j'étais vers {room} pour ma tâche, j'ai rien vu",
-    "alibi : {room}, tâche « {task} » terminée, vérifiez la barre !"
+    "alibi : {room}, task « {task} » terminée, vérifiez la barre !"
   ],
   alibiPlace:[
     "j'étais du côté de {room}, loin de tout ça",
@@ -992,23 +992,23 @@ const BOT_CHAT = Object.freeze({
     "j'étais pas loin de {name}, on était vers {room}"
   ],
   accuseNearBody:[
-    "je suis presque sûr pour {name}, je l'ai vu près du corps 👀",
-    "{name} traînait juste à côté du corps, c'est louche…",
+    "hard sus sur {name}, je l'ai vu près du body 👀",
+    "{name} sus, il traînait juste à côté du body…",
     "attendez, {name} était vers {room} quand c'est arrivé, non ?"
   ],
   accuseSure:[
     "faites-moi confiance, c'est {name}. je le sens à 100%",
-    "c'est {name}, je suis sûr de moi, votez-le",
+    "{name} impostor, je suis sûr de moi, votez-le",
     "{name} est le traître, croyez-moi sur ce coup"
   ],
   accuseVague:[
-    "je trouve {name} bizarre depuis le début 🤨",
+    "soft sus sur {name}, bizarre depuis le début 🤨",
     "{name} me suit partout, ça sent pas bon",
     "hmm, {name} avait l'air de fuir tout à l'heure…",
     "je sais pas vous, mais {name} me paraît louche"
   ],
   question:[
-    "t'étais où, {name} ?",
+    "{name}, alibi ? t'étais où ?",
     "{name}, tu faisais quoi vers {room} ?",
     "quelqu'un a vu {name} faire une tâche, au moins ?",
     "et toi {name}, t'as vu quoi ?"
@@ -1025,18 +1025,18 @@ const BOT_CHAT = Object.freeze({
     "vous allez éliminer un innocent, bravo… j'étais à {room}"
   ],
   agree:[
-    "oui, {name} est louche, je suis d'accord",
-    "pareil, je vote {name} aussi",
+    "oui, {name} sus, je suis d'accord",
+    "pareil, je vote {name} aussi, trop sus",
     "ça se tient, {name} avait un comportement bizarre"
   ],
   unsure:[
     "j'ai rien vu moi 🤷",
     "je sais pas qui voter, on a pas de preuve",
-    "si on est pas sûrs, on skip ?",
+    "pas de preuve, on skip ?",
     "hmm… je préfère attendre, pas d'élimination au hasard"
   ],
   dodo:[
-    "votez pour moi si vous voulez, je suis très louche 😏",
+    "votez pour moi si vous voulez, je suis très sus 😏",
     "c'est peut-être moi, qui sait…",
     "je me défendrai pas, faites ce que vous voulez"
   ],
@@ -1045,13 +1045,13 @@ const BOT_CHAT = Object.freeze({
     "je sais qui c'est… {name} ! dommage que je peux rien dire aux vivants 😭"
   ],
   ghost:[
-    "bouh 👻 finissez vos tâches, je compte sur vous",
+    "bouh 👻 finissez vos tasks, je compte sur vous",
     "je flotte et je regarde… courage l'équipe !",
     "les fantômes aussi font leurs tâches, on lâche rien 💪",
     "j'aurais dû rester près du groupe 😿"
   ],
   voteFor:[
-    "ok je vote {name}",
+    "ok je vote {name}, sus",
     "mon vote va pour {name}, désolé si je me trompe",
     "je mets mon vote sur {name}"
   ],
@@ -1274,8 +1274,14 @@ function botReplyContext(game,bot,message){
     aliveCount:game.players.filter(p=>p.alive).length,totalPlayers:game.players.length,evilCount:Object.values(game.roles).filter(r=>r.team==="evil").length,neutralCount:Object.values(game.roles).filter(r=>r.team==="neutral").length,roleRevealPlayers:game.players.map(p=>({id:p.id,nickname:p.nickname,isBot:p.isBot,cosmetics:p.cosmetics||{skinId:null,petId:null,accessoryId:null,decorationId:null}})),
     discussionLeftSec:(meeting.discussionEndsAt-now())/1000,voteOpen:now()>=meeting.discussionEndsAt,
     killerName:killerEvent?game.players.find(p=>p.id===killerEvent.playerId)?.nickname||null:null,
+    deadNames:game.players.filter(p=>!p.alive).map(p=>p.nickname),
+    deadCount:game.players.filter(p=>!p.alive).length,
+    sabotage:game.sabotage?{type:game.sabotage.type,label:SABOTAGE_DEFS[game.sabotage.type]?.label||game.sabotage.type}:null,
+    authorHistory:(meeting.messages||[]).filter(m=>m.playerId===message.playerId&&m.id!==message.id).slice(-4).map(m=>m.text),
     memory:{
       accusations:state.memory.accusations,
+      authorAccusations:state.memory.accusations.filter(a=>a.from===message.nickname),
+      authorMessages:(meeting.messages||[]).filter(m=>m.playerId===message.playerId&&m.id!==message.id).slice(-4).map(m=>m.text),
       lastIntent:state.memory.lastIntentByBot[bot.id]||null,
       askedCount:state.memory.askedCountByBot[bot.id]||0,
       usedTexts:state.usedTexts
@@ -1300,7 +1306,20 @@ function sendBotReply(game,bot,message,actions){
     return true;
   }catch{return false;}
 }
+const KEYWORD_INTENTS=new Set(["keywordDefinition","keywordContext","killInfo","ventInfo","reportInfo","selfReportInfo","safeInfo","stackInfo","alibiInfo","techInfo","absenceInfo","reaction","suspectWho","skipVote","bodyInfo","sabotageInfo","emergencyInfo","readyStart"]);
 const SOCIAL_INTENTS=new Set(["greeting","howAreYou","goodbye","thanks","sorry","compliment","insult","joke","laugh","nameQuestion","ageQuestion","areYouBot","whoCreated","time","date","weather","favorite","generalKnowledge","math","refusePersonal","trustAuthor","followMe","plea","voteForMe","shortAnswer","followUp"]);
+export function addModerationMeetingMessage(game,authorId,text){
+  if(!game.meeting)return null;
+  const author=game.players.find(p=>p.id===authorId);
+  const ghost=author?!author.alive:false;
+  const bot=game.players.find(p=>p.isBot&&p.alive===!ghost);
+  const message={id:randomUUID(),playerId:bot?.id||"moderation",nickname:bot?.nickname||"Modération",text:String(text||"").slice(0,160),at:now(),ghost,isBot:Boolean(bot),moderation:true};
+  game.meeting.messages??=[];
+  game.meeting.messages.push(message);
+  if(game.meeting.messages.length>80)game.meeting.messages.splice(0,game.meeting.messages.length-80);
+  event(game,"moderation-message",{playerId:authorId,botId:bot?.id||null});
+  return message;
+}
 function botChatReactions(game,actions,budgets){
   const meeting=game.meeting,state=meeting.botChat;
   state.memory??={accusations:[],lastIntentByBot:{},askedCountByBot:{},lastMentionedName:null};
@@ -1312,11 +1331,16 @@ function botChatReactions(game,actions,budgets){
     const channelBots=game.players.filter(p=>p.isBot&&p.alive===!message.ghost);
     if(!channelBots.length){state.processedMessages.push(message.id);continue;}
     const analysis=analyzeBotMessage(message.text,{players:game.players.map(p=>({name:p.nickname})),authorName:author.nickname});
+    if(message.moderated&&analysis.intent==="insult"){state.processedMessages.push(message.id);continue;}
     // Mémoire : accusations et dernier pseudo cité, pour les relances.
     if(analysis.accusedName&&!state.memory.accusations.some(a=>a.messageId===message.id)){
       state.memory.accusations.push({from:author.nickname,to:analysis.accusedName,messageId:message.id});
     }
     if(analysis.mentionedNames.length)state.memory.lastMentionedName=analysis.mentionedNames[analysis.mentionedNames.length-1];
+    // Rythme humain : chaque réponse attend un petit délai différent
+    // (0,7 à 1,8 s après le message), jamais instantanée ni en rafale.
+    const delaySeed=[...message.id].reduce((sum,ch)=>sum+ch.charCodeAt(0),0);
+    if(now()<message.at+700+(delaySeed%1100))continue;
     const budgetKey=message.ghost?"ghost":"alive";
     const budgetLeft=budgets[budgetKey]-used[budgetKey];
     if(budgetLeft<=0)continue; // message gardé pour le tour suivant
@@ -1329,7 +1353,7 @@ function botChatReactions(game,actions,budgets){
       const accusedBot=channelBots.find(bot=>bot.nickname.toLocaleLowerCase("fr")===analysis.accusedName.toLocaleLowerCase("fr"));
       if(accusedBot)responders=[accusedBot];
     }
-    const wantsReply=direct||analysis.isQuestion||SOCIAL_INTENTS.has(analysis.intent)||analysis.intent==="accuseOther";
+    const wantsReply=direct||analysis.isQuestion||SOCIAL_INTENTS.has(analysis.intent)||KEYWORD_INTENTS.has(analysis.intent)||analysis.intent==="accuseOther";
     if(!responders.length&&wantsReply){
       const sorted=[...channelBots].sort((a,b)=>(state.spoken[a.id]||0)-(state.spoken[b.id]||0));
       responders=[sorted[0]];

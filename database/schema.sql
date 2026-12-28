@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS moderation_actions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   actor_id UUID REFERENCES accounts(id),
   target_id UUID REFERENCES accounts(id) ON DELETE CASCADE,
-  action TEXT NOT NULL CHECK (action IN ('ban','unban','grant_cataris','gift_item','grant_admin','revoke_admin','cell_7a3','grant_xp','remove_item','reset_progress','set_premium','warn','cell_admin','announce','room_close','room_kick','room_start','room_stop')),
+  action TEXT NOT NULL CHECK (action IN ('ban','unban','grant_cataris','gift_item','grant_admin','revoke_admin','cell_7a3','grant_xp','remove_item','reset_progress','set_premium','warn','cell_admin','announce','room_close','room_kick','room_start','room_stop','chat_report','auto_warn','auto_cell')),
   reason TEXT,
   metadata JSONB NOT NULL DEFAULT '{}',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -300,18 +300,19 @@ BEGIN
   END IF;
 END $$;
 
--- Actions de moderation : ban/unban/cataris existants + nomination admin.
+-- Actions de moderation : ban/unban/cataris, nomination admin, signalements
+-- automatiques des bots (chat_report), avertissements et cellule automatiques.
 ALTER TABLE moderation_actions ALTER COLUMN target_id DROP NOT NULL;
 DO $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_constraint
     WHERE conname = 'moderation_actions_action_check'
-      AND pg_get_constraintdef(oid) NOT LIKE '%cell_admin%'
+      AND pg_get_constraintdef(oid) NOT LIKE '%chat_report%'
   ) THEN
     ALTER TABLE moderation_actions DROP CONSTRAINT moderation_actions_action_check;
     ALTER TABLE moderation_actions ADD CONSTRAINT moderation_actions_action_check
-      CHECK (action IN ('ban','unban','grant_cataris','gift_item','grant_admin','revoke_admin','cell_7a3','grant_xp','remove_item','reset_progress','set_premium','warn','cell_admin','announce','room_close','room_kick','room_start','room_stop'));
+      CHECK (action IN ('ban','unban','grant_cataris','gift_item','grant_admin','revoke_admin','cell_7a3','grant_xp','remove_item','reset_progress','set_premium','warn','cell_admin','announce','room_close','room_kick','room_start','room_stop','chat_report','auto_warn','auto_cell'));
   END IF;
 END $$;
 

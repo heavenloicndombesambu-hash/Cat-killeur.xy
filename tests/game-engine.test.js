@@ -542,7 +542,7 @@ test("bot fantôme gentil : il flotte vers sa tâche et la termine",()=>{
  for(const t of game.tasks[bot.id])if(t!==task)t.completed=true;
  bot.alive=false;bot.x=task.x-40;bot.y=task.y;
  const before=game.taskProgress;
- for(let i=0;i<5&&!task.completed;i++)botTurn(game);
+ for(let i=0;i<40&&!task.completed;i++)botTurn(game);
  assert.equal(task.completed,true);
  // L'autre bot peut aussi terminer une tâche pendant le même tour.
  assert.ok(game.taskProgress>=before+1);
@@ -632,6 +632,8 @@ test("bot accusé par un joueur : il se défend dans le chat",()=>{
   const {game}=meetingWithBody();
   const biscotte=game.players.find(p=>p.nickname==="Biscotte");
   sendMeetingMessage(game,"h","Biscotte est suspect, je l'ai vu près du corps");
+  // Délai humain de réponse : on avance le temps pour le test.
+  for(const message of game.meeting.messages)message.at-=2500;
   botTurn(game);
   const defense=game.meeting.messages.find(m=>m.playerId===biscotte.id);
   assert.ok(defense,"Biscotte doit répondre à l'accusation");

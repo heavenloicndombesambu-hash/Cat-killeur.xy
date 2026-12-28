@@ -19,19 +19,28 @@ const SMS_WORDS = Object.freeze({
   bcp: "beaucoup", tjr: "toujours", tjrs: "toujours", avc: "avec", ds: "dans",
   ms: "mais", pr: "pour", ouai: "oui", oue: "oui", ouep: "oui", nn: "non",
   dac: "d accord", vasy: "vas y", relou: "louche", chelou: "louche",
-  gg: "bien joue", bravoo: "bravo", mercie: "merci", mrc: "merci",
+  gg: "bien joue", wp: "bien joue", bg: "bien joue", ez: "facile",
+  bravoo: "bravo", mercie: "merci", mrc: "merci", thx: "merci", pls: "s il te plait",
+  pcq: "parce que", jpp: "je peux plus", pt1: "putain", wsh: "wesh",
+  omg: "oh mon dieu", idk: "je sais pas", afk: "absent", brb: "je reviens",
+  imp: "imposteur", crew: "equipier", elec: "electricite", med: "medical",
+  secu: "securite", rea: "reacteur", oxy: "oxygene", cam: "camera",
+  rep: "report", dbl: "double", trp: "triple", rdy: "pret",
   desolee: "desole", dsl: "desole", pardon2: "pardon",
-  mechantt: "mechant", traitree: "traitre", soupconne: "soupconne",
+  mechantt: "mechant", traitree: "traitre", soupconne: "soupconne", soupcone: "soupconne",
   etai: "etais", etait: "etait", fesais: "faisais", fessais: "faisais",
   tachee: "tache", rolee: "role", votte: "vote", killeur: "killeur",
   sa: "ca", sava: "ca va", cv: "ca va", koi2: "quoi"
 });
-export function normalizeBotText(text) {
+function basicNormalizeBotText(text) {
   let t = String(text || "").toLocaleLowerCase("fr").normalize("NFD").replace(/[̀-ͯ]/g, "");
   t = t.replace(/['’`]/g, " ").replace(/-/g, " ");
   // Lettres répétées (« saluttt », « nooon », « ouaisss ») réduites à une.
   t = t.replace(/([a-z])\1{2,}/g, "$1");
-  t = t.replace(/[^a-z0-9?+*/=. ]+/g, " ").replace(/\s+/g, " ").trim();
+  return t.replace(/[^a-z0-9?+*/=. ]+/g, " ").replace(/\s+/g, " ").trim();
+}
+export function normalizeBotText(text) {
+  const t = basicNormalizeBotText(text);
   const words = t.split(" ").filter(Boolean).map(word => SMS_WORDS[word] || word);
   return words.join(" ");
 }
@@ -57,6 +66,141 @@ function hasWord(normalized, words) {
   });
 }
 const has = (normalized, pattern) => pattern.test(normalized);
+
+// ---------- Lexique de déduction, abréviations et langage SMS ----------
+// Sens choisi par Heaven-Loïc : kill = tuer/éliminer, penta kill = gros
+// enchaînement d'éliminations (comme un triple kill). Les bots comprennent
+// ces mots, savent les expliquer et les réutilisent sans en abuser.
+const KEYWORD_ROWS = [
+  ["kill", "kill", ["kill", "kil", "kille", "killed", "tuer", "tue", "eliminer", "elimine"], "kill veut dire tuer ou éliminer un joueur dans la partie"],
+  ["doubleKill", "double kill", ["double kill", "dbl kill", "doublekill"], "un double kill, c'est deux éliminations enchaînées très vite"],
+  ["tripleKill", "triple kill", ["triple kill", "trp kill", "triplekill"], "un triple kill, c'est trois éliminations enchaînées très vite"],
+  ["pentaKill", "penta kill", ["penta kill", "painta kill", "pentakill", "penta"], "un penta kill, c'est un gros enchaînement d'éliminations, comme un triple kill énorme"],
+  ["hardSus", "hard sus", ["hard sus", "hardsus", "tres sus", "super sus"], "hard sus veut dire très suspect, avec de gros indices contre lui"],
+  ["softSus", "soft sus", ["soft sus", "softsus", "un peu sus"], "soft sus veut dire un peu suspect, mais sans preuve solide"],
+  ["sus", "sus", ["sus", "suss", "ssu", "suspect", "suspecte", "louche"], "sus veut dire suspect : on trouve ce joueur louche"],
+  ["selfReport", "self report", ["self report", "selfreport", "self rep"], "un self report, c'est quand le méchant signale lui-même le corps de sa victime pour paraître innocent"],
+  ["vent", "vent", ["vent", "vents", "vented", "venter", "vnt", "passage secret", "bouche"], "vent veut dire passage secret : les méchants et l'Ingénieur peuvent voyager dedans"],
+  ["task", "task", ["task", "tasks", "tache", "taches"], "task veut dire tâche : les gentils doivent les finir pour gagner"],
+  ["report", "report", ["report", "signaler", "signale", "signalement"], "report veut dire signaler un corps pour lancer une réunion"],
+  ["emergency", "emergency", ["emergency", "urgence", "bouton urgence", "reunion urgence"], "emergency veut dire réunion d'urgence, lancée avec le bouton sans corps"],
+  ["impostor", "impostor", ["impostor", "imposter", "imposteur", "mechant", "traitre"], "impostor veut dire méchant ou traître caché parmi les gentils"],
+  ["crewmate", "crewmate", ["crewmate", "crew mate", "equipier", "coequipier", "gentil"], "crewmate veut dire coéquipier gentil qui fait ses tâches"],
+  ["skip", "skip", ["skip", "passer le vote", "on passe", "skip vote"], "skip veut dire passer le vote sans éliminer personne"],
+  ["vote", "vote", ["vote", "voter", "votez", "ejecter", "eliminer au vote"], "voter, c'est choisir qui on élimine pendant la réunion, ou skip si on n'est pas sûr"],
+  ["electrical", "electrical", ["electrical", "electricite", "panne electrique", "lumiere"], "elec veut dire électricité : en panne électrique, les gentils voient beaucoup moins loin"],
+  ["sabotage", "sabotage", ["sabotage", "sabotages", "saboter"], "un sabotage, c'est les méchants qui cassent un système et les gentils doivent réparer vite"],
+  ["admin", "admin", ["admin", "plan admin", "salle admin"], "admin, dans le langage de déduction, c'est le plan ou la salle qui aide à voir où sont les joueurs ; ici, le panneau admin est réservé aux administrateurs"],
+  ["cams", "cams", ["cams", "cameras", "camera"], "cams veut dire caméras de surveillance ; dans CAT KILLEUR, il n'y a pas encore de caméras utilisables, la mini-carte aide à se repérer"],
+  ["reactor", "reactor", ["reactor", "reacteur"], "réa veut dire réacteur : en sabotage critique, il faut activer les deux consoles presque en même temps"],
+  ["oxygen", "O2", ["o2", "oxygen", "oxygene"], "O2 ou oxy veut dire oxygène, un système vital à réparer quand il est saboté"],
+  ["medbay", "medbay", ["medbay", "med bay", "medical", "scan", "scanner"], "medbay ou med veut dire salle médicale, là où on fait un scan pour prouver qu'on est gentil"],
+  ["body", "body", ["body", "corps", "cadavre"], "body veut dire corps d'un joueur éliminé, à signaler avec report"],
+  ["dead", "dead", ["dead", "mort", "morte", "decede"], "dead veut dire mort : le joueur devient un fantôme et finit ses tâches"],
+  ["alibi", "alibi", ["alibi", "ou etais tu", "t etais ou"], "un alibi, c'est où tu étais et ce que tu faisais quand le corps est tombé"],
+  ["safe", "safe", ["safe", "clean", "innocent", "innocente"], "safe veut dire innocent ou sans danger, on peut lui faire confiance"],
+  ["stack", "stack", ["stack", "stackes", "groupes", "tous ensemble", "tas de joueurs"], "stack veut dire que plusieurs joueurs sont groupés au même endroit, pratique pour se surveiller"],
+  ["camping", "camping", ["camping", "camper", "campe", "attend devant"], "camping veut dire attendre caché au même endroit, par exemple près d'une tâche ou d'un corps, c'est souvent sus"],
+  ["clutch", "clutch", ["clutch", "clutche", "sauve la partie"], "clutch veut dire sauver la partie au dernier moment, quand tout semblait perdu"],
+  ["gg", "gg", ["gg"], "gg veut dire bien joué, on le dit après une belle action ou une partie"],
+  ["wp", "wp", ["wp", "well played"], "wp veut dire bien joué, comme gg"],
+  ["ez", "ez", ["ez", "easy", "facile"], "ez veut dire facile, on le dit quand on gagne sans trop forcer"],
+  ["noob", "noob", ["noob", "noub", "debutant"], "noob veut dire débutant ; on peut le dire en rigolant, mais pas pour blesser"],
+  ["pro", "pro", ["pro", "professionnel", "tres fort"], "pro veut dire très fort au jeu, comme un professionnel"],
+  ["troll", "troll", ["troll", "troller", "embete les autres"], "un troll embête les autres exprès au lieu de jouer sérieusement"],
+  ["afk", "AFK", ["afk", "absent", "absente", "bouge pas"], "AFK veut dire absent du clavier ou du téléphone : le joueur ne bouge plus"],
+  ["lag", "lag", ["lag", "rame", "ca rame", "connexion lente"], "lag veut dire que le jeu rame ou que la connexion est lente"],
+  ["bug", "bug", ["bug", "bogue", "ca marche pas", "glitch"], "un bug, c'est un problème dans le jeu qui ne devrait pas arriver"],
+  ["lobby", "lobby", ["lobby", "salon", "salle d attente"], "lobby veut dire salon d'attente avant de lancer la partie"],
+  ["code", "code", ["code", "code du salon", "code salon"], "le code du salon sert à inviter tes copains dans la même partie"],
+  ["ready", "ready", ["ready", "rdy", "pret", "prets", "prete"], "ready veut dire prêt à lancer la partie"],
+  ["start", "start", ["start", "lancer", "commencer", "go"], "start veut dire lancer ou commencer la partie"],
+  ["stp", "stp", ["stp", "s il te plait"], "stp veut dire s'il te plaît"],
+  ["svp", "svp", ["svp", "s il vous plait"], "svp veut dire s'il vous plaît"],
+  ["pk", "pk", ["pk", "pkoi", "pourquoi"], "pk veut dire pourquoi"],
+  ["pcq", "pcq", ["pcq", "parce que"], "pcq veut dire parce que"],
+  ["tkt", "tkt", ["tkt", "t inquiete"], "tkt veut dire t'inquiète, pas de souci"],
+  ["jsp", "jsp", ["jsp", "jcp", "je sais pas"], "jsp veut dire je sais pas"],
+  ["jpp", "jpp", ["jpp", "je peux plus", "j en peux plus"], "jpp veut dire je peux plus, quand on est débordé ou mort de rire"],
+  ["mdr", "mdr", ["mdr", "ptdr"], "mdr veut dire mort de rire"],
+  ["lol", "lol", ["lol"], "lol veut dire que ça fait rire, comme mdr"],
+  ["pt1", "pt1", ["pt1", "putain"], "pt1 est un juron en SMS ; on évite de l'utiliser contre quelqu'un"],
+  ["wsh", "wsh", ["wsh", "wesh"], "wsh veut dire wesh, un salut familier"],
+  ["bg", "bg", ["bg", "beau gosse"], "bg veut dire beau gosse, ou bien joué entre copains"],
+  ["brb", "brb", ["brb", "je reviens"], "brb veut dire je reviens tout de suite"],
+  ["pls", "pls", ["pls", "please"], "pls veut dire s'il te plaît en anglais"],
+  ["thx", "thx", ["thx", "thanks", "merci"], "thx veut dire merci en anglais"],
+  ["omg", "omg", ["omg", "oh mon dieu"], "omg veut dire oh mon dieu, quand on est surpris"],
+  ["idk", "idk", ["idk", "i dont know"], "idk veut dire je sais pas en anglais, comme jsp"],
+  ["imp", "imp", ["imp"], "imp veut dire impostor, le méchant caché"],
+  ["crew", "crew", ["crew"], "crew veut dire les coéquipiers gentils"],
+  ["elec", "elec", ["elec"], "elec veut dire électricité : en panne électrique, les gentils voient beaucoup moins loin"],
+  ["med", "med", ["med"], "med veut dire salle médicale, là où on fait un scan"],
+  ["secu", "secu", ["secu", "securite"], "secu veut dire sécurité, la salle des caméras dans le langage de déduction"],
+  ["rea", "rea", ["rea"], "rea veut dire réacteur : il faut activer les deux consoles presque en même temps"],
+  ["oxy", "oxy", ["oxy"], "oxy veut dire oxygène, un système vital à réparer"],
+  ["cam", "cam", ["cam"], "cam veut dire caméra de surveillance ; dans CAT KILLEUR, il n'y a pas encore de caméras utilisables"],
+  ["rep", "rep", ["rep"], "rep veut dire report, signaler un corps"],
+  ["dbl", "dbl", ["dbl", "double"], "dbl veut dire double, par exemple double kill"],
+  ["trp", "trp", ["trp", "triple"], "trp veut dire triple, par exemple triple kill"],
+  ["penta", "penta", ["penta"], "penta tout seul parle d'un gros enchaînement, comme penta kill"]
+];
+export const BOT_KEYWORDS = Object.freeze(KEYWORD_ROWS.map(([id, label, aliases, meaning]) => Object.freeze({ id, label, aliases: Object.freeze(aliases), meaning })));
+export const BOT_ABBREVIATIONS = Object.freeze(BOT_KEYWORDS.filter(entry => entry.label.length <= 12 && /^[a-z0-9 /]+$/i.test(entry.label)));
+const KEYWORD_ALIASES = BOT_KEYWORDS
+  .flatMap(entry => entry.aliases.map(alias => ({ entry, alias })))
+  .sort((a, b) => b.alias.length - a.alias.length);
+export function detectBotKeywords(text) {
+  const normalized = basicNormalizeBotText(text);
+  const tokens = normalized.split(" ").filter(Boolean);
+  const found = [];
+  const usedRanges = [];
+  const consider = ({ entry, alias }, fuzzyPass) => {
+    if (found.some(item => item.id === entry.id)) return;
+    let start = -1;
+    if (!fuzzyPass && alias.includes(" ")) {
+      const index = (" " + normalized + " ").indexOf(" " + alias + " ");
+      if (index >= 0) start = index;
+    } else if (!fuzzyPass && tokens.includes(alias)) {
+      start = (" " + normalized + " ").indexOf(" " + alias + " ");
+    } else if (fuzzyPass && alias.length >= 5 && !alias.includes(" ")) {
+      const fuzzy = tokens.find(token => token.length >= 4 && token[0] === alias[0] && Math.abs(token.length - alias.length) <= 1 && levenshtein(token, alias) <= 1);
+      if (fuzzy) start = (" " + normalized + " ").indexOf(" " + fuzzy + " ");
+    }
+    if (start < 0) return;
+    const end = start + alias.length;
+    if (usedRanges.some(([from, to]) => start < to && end > from)) return;
+    usedRanges.push([start, end]);
+    found.push({ ...entry, matched: alias, _start: start });
+  };
+  for (const item of KEYWORD_ALIASES) consider(item, false);
+  for (const item of KEYWORD_ALIASES) consider(item, true);
+  return found.sort((a, b) => a._start - b._start).map(({ _start, ...entry }) => entry);
+}
+
+// Style de la personne qui parle : SMS, phrases complètes, drôle, énervée.
+// L'historique récent du même joueur compte aussi, pour s'adapter à lui.
+const SMS_STYLE_TOKENS = new Set(["stp", "svp", "pk", "pcq", "tkt", "jsp", "jpp", "mdr", "lol", "pt1", "wsh", "bg", "gg", "wp", "ez", "afk", "brb", "pls", "thx", "omg", "idk", "sus", "imp", "crew", "elec", "med", "secu", "rea", "oxy", "cam", "vent", "task", "rep", "skip", "kill", "dbl", "trp", "penta", "slt", "cc", "koi", "ki", "kan", "cb", "bcp", "tjr", "avc", "ds", "ms", "pr", "nn", "dac", "vasy", "mrc", "dsl", "sa", "cv", "rdy", "noob"]);
+export function analyzeBotStyle(text, history = []) {
+  const samples = [...(Array.isArray(history) ? history.slice(-4) : []), String(text || "")].filter(Boolean);
+  const joined = samples.join(" ");
+  const basic = basicNormalizeBotText(joined);
+  const tokens = basic.split(" ").filter(Boolean);
+  const smsCount = tokens.filter(token => SMS_STYLE_TOKENS.has(token)).length;
+  const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+  const capsLetters = (String(text || "").match(/[A-ZÀ-Þ]/g) || []).length;
+  const letters = (String(text || "").match(/[A-Za-zÀ-ÿ]/g) || []).length;
+  const funny = /\b(mdr|lol|ptdr|haha+|xd)\b/i.test(joined) || /😂|🤣|😹|😄|😆/.test(joined);
+  const angry = (letters >= 8 && capsLetters / letters > 0.55) || /!{2,}/.test(String(text || "")) || /\b(arrete|stop|serieux|n importe quoi|ras le bol|enerve|furieux|injuste)\b/i.test(basicNormalizeBotText(joined));
+  const formal = words.length >= 7 && smsCount === 0 && /[.!?]$/.test(String(text || "").trim()) && /^[A-ZÀ-Þ]/.test(String(text || "").trim());
+  const sms = smsCount >= 2 || (smsCount >= 1 && words.length <= 8);
+  return {
+    sms, formal, funny, angry,
+    short: words.length <= 6,
+    smsCount,
+    primary: angry ? "angry" : sms ? "sms" : formal ? "formal" : funny ? "funny" : "casual"
+  };
+}
 
 // ---------- Base de connaissances du jeu ----------
 export const BOT_ROLE_INFO = Object.freeze({
@@ -117,8 +261,8 @@ export function botPersonality(nickname) {
 }
 
 // ---------- Analyse d'un message : intention, pseudos, rôle cité ----------
-const INSULT_WORDS = ["nul", "idiot", "bete", "con", "debile", "merde", "ta gueule", "ferme la", "d debile", "imbecile", "cretin", "pourri", "minable", "loser", "bouffon", "clochard", "sale chat", "stupide"];
-const ACCUSATION_WORDS = ["mechant", "traitre", "coupable", "louche", "suspect", "tueur", "imposteur", "assassin", "menteur", "c est lui", "c est elle", "votez", "je vote", "vote pour", "a tue", "m a tue", "eliminons", "ejectons", "sortons"];
+const INSULT_WORDS = ["nul", "idiot", "bete", "con", "debile", "merde", "ta gueule", "ferme la", "d debile", "imbecile", "cretin", "pourri", "minable", "loser", "bouffon", "clochard", "sale chat", "stupide", "connard", "salope", "encule", "fuck you", "shut up", "stupid", "idiot"];
+const ACCUSATION_WORDS = ["mechant", "traitre", "coupable", "louche", "suspect", "sus", "hard sus", "tueur", "imposteur", "impostor", "imp", "assassin", "menteur", "c est lui", "c est elle", "votez", "je vote", "vote pour", "a tue", "a kill", "m a tue", "eliminons", "ejectons", "sortons", "vent", "vented", "self report", "camping"];
 export function analyzeBotMessage(text, options = {}) {
   const t = normalizeBotText(text);
   const players = options.players || [];
@@ -134,16 +278,46 @@ export function analyzeBotMessage(text, options = {}) {
   for (const [alias, role] of Object.entries(ROLE_ALIASES)) {
     if (hasWord(t, [alias])) { roleMentioned = role; break; }
   }
+  const keywords = detectBotKeywords(text);
+  const keywordIds = keywords.map(entry => entry.id);
+  // « wsh, c'est quoi penta kill ? » : on explique le mot après « c'est quoi »,
+  // pas le premier mot du message.
+  const basicText = basicNormalizeBotText(text);
+  const definitionCue = basicText.search(/(c est quoi|ca veut dire|veut dire quoi|que veut dire|signifie quoi|definition|explique)/);
+  const definitionKeyword = definitionCue >= 0
+    ? [...keywords].filter(entry => basicText.indexOf(entry.matched, definitionCue) >= 0)
+        .sort((a, b) => b.matched.length - a.matched.length)[0]
+      || [...keywords].sort((a, b) => b.matched.length - a.matched.length)[0]
+      || null
+    : null;
+  const style = analyzeBotStyle(text, options.authorHistory || []);
   const isQuestion = t.includes("?") || has(t, /^(qui|quoi|ou|quand|comment|pourquoi|combien|quel|quelle|est ce|tu peux|peux tu|dis moi|explique|raconte|aide)/);
   const accusation = hasWord(t, ACCUSATION_WORDS);
-  const accusedName = accusation
-    ? (mentionedNames.find(name => normalizeBotText(name) !== normalizeBotText(options.authorName || "")) || null)
-    : null;
+  // « Pistache a kill Nuage » accuse Pistache ; « qui a kill Nuage ? » ne
+  // accuse pas la victime. On cherche donc le nom placé avant le mot-clé.
+  let accusedName = null;
+  if (accusation) {
+    const basic = basicNormalizeBotText(text);
+    for (const name of mentionedNames) {
+      if (normalizeBotText(name) === normalizeBotText(options.authorName || "")) continue;
+      const normalizedName = basicNormalizeBotText(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (new RegExp("(^| )" + normalizedName + " (est |a |vient de )?(sus|hard sus|soft sus|impostor|imposteur|imp|mechant|traitre|coupable|louche|vent|vented|kill|tue|camping|self report)( |$)").test(basic)
+        || new RegExp("(votez|vote|accuse|soupconne|suspecte)( pour)? " + normalizedName + "( |$)").test(basic)
+        || new RegExp("c est " + normalizedName + "( |$)").test(basic)) {
+        accusedName = name;
+        break;
+      }
+    }
+    if (!accusedName && !has(t, /(qui|quoi).*(kill|tue|body|corps|dead|mort)/)) {
+      accusedName = mentionedNames.find(name => normalizeBotText(name) !== normalizeBotText(options.authorName || "")) || null;
+    }
+  }
   const aboutMe = directToBot || has(t, /(^| )(tu|toi|ton|ta|tes|t es|t etais|t as)( |$|\?)/);
   let intent = "unknown";
   const set = value => { intent = value; };
 
   if (hasWord(t, ["mot de passe", "adresse", "numero de telephone", "code admin", "code secret", "ton email", "ton mail", "ou tu habites", "ton age exact"]) && has(t, /(donne|dis|quel|quoi|c est quoi|envoie)/)) set("refusePersonal");
+  else if (keywords.length && !roleMentioned && (has(t, /(c est quoi|ca veut dire quoi|veut dire quoi|que veut dire|signifie quoi|definition|ca veut dire|veux dire quoi|(pk|pourquoi).*(disent|dit|veut dire))/) || (has(t, /(^| )explique( |$)/) && keywords.some(entry => entry.matched.length <= 12 && !["stp", "svp", "pls", "thx"].includes(entry.id))))) set("keywordDefinition");
   else if (hasWord(t, INSULT_WORDS) && (aboutMe || mentionedNames.length || t.split(" ").length <= 5)) set("insult");
   else if (parseMath(t)) set("math");
   else if (has(t, /(comment tu t appelles|ton nom|ton pseudo|tu t appelles comment|t es qui|qui es tu)/)) set("nameQuestion");
@@ -152,13 +326,13 @@ export function analyzeBotMessage(text, options = {}) {
   else if (has(t, /(qui t a cree|qui ta cree|qui t a programme|qui a fait le jeu|qui a cree le jeu|createur du jeu|qui a invente)/)) set("whoCreated");
   else if (has(t, /(qui est l hote|qui est le createur du salon|qui a cree le salon|c est qui l hote|qui commande)/)) set("hostInfo");
   else if (has(t, /(ca va|comment vas tu|comment tu vas|la forme|tu vas bien|ca roule|quoi de neuf|comment ca va)/)) set("howAreYou");
-  else if (has(t, /^(salut|bonjour|bonsoir|coucou|hello|yo|wesh|hey|re)\b/) || (hasWord(t, ["salut", "bonjour", "coucou"]) && t.split(" ").length <= 6)) set("greeting");
+  else if (!accusedName && t.split(" ").length <= 6 && (has(t, /^(salut|bonjour|bonsoir|coucou|hello|yo|wesh|hey|re)\b/) || hasWord(t, ["salut", "bonjour", "coucou"]))) set("greeting");
   else if (has(t, /(au revoir|a plus|bonne nuit|je pars|je dois y aller|bye)/)) set("goodbye");
   else if (hasWord(t, ["blague", "drole"]) || has(t, /(fais moi rire|raconte.*rire|dis.*truc.*drole)/)) set("joke");
-  else if (has(t, /^(mdr|lol|haha+|ptdr|xd|😂|🤣)/) || (hasWord(t, ["mdr", "haha"]) && t.split(" ").length <= 4)) set("laugh");
+  else if (!isQuestion && !keywordIds.some(id => ["sus", "hardSus", "softSus", "impostor", "kill"].includes(id)) && (has(t, /^(mdr|lol|haha+|ptdr|xd|😂|🤣)/) || (hasWord(t, ["mdr", "haha"]) && t.split(" ").length <= 4))) set("laugh");
   else if (has(t, /(merci|super gentil de)/)) set("thanks");
   else if (has(t, /(desole|pardon|excuse moi)/)) set("sorry");
-  else if (has(t, /(bien joue|bravo|t es fort|tu es fort|t es intelligent|tu es intelligent|t es beau|t es mignon|t es gentil|tu es gentil|je t aime|t es le meilleur|t es trop bien|genial|incroyable)/)) set("compliment");
+  else if (has(t, /(bien joue|bravo|t es fort|tu es fort|t es intelligent|tu es intelligent|t es beau|t es mignon|t es gentil|tu es gentil|je t aime|t es le meilleur|t es trop bien|genial|incroyable|clutch|facile)/) || keywordIds.some(id => ["gg", "wp", "ez", "bg", "pro", "clutch"].includes(id))) set("compliment");
   else if (has(t, /(quelle heure|il est quelle heure|heure il est|l heure)/)) set("time");
   else if (has(t, /(quel jour|on est quel jour|la date|quelle date|quel mois)/)) set("date");
   else if (hasWord(t, ["meteo", "temps dehors", "il pleut", "il fait beau", "il fait froid", "il fait chaud"])) set("weather");
@@ -172,20 +346,27 @@ export function analyzeBotMessage(text, options = {}) {
   else if (has(t, /(vote pour moi|votez pour moi|eliminez moi|ejectez moi)/)) set("voteForMe");
   else if (accusedName) set("accuseOther");
   else if (has(t, /(t etais ou|tu etais ou|ou etais tu|ou tu etais|tu viens d ou|t etais dans quelle|quelle salle.*toi|tu etais vers|position)/) || (has(t, /(^| )ou( |$)/) && aboutMe && has(t, /(etais|eta is|alle|parti)/))) set("whereWereYou");
-  else if (has(t, /(quelle tache|quelles taches|tu faisais quoi|t as fait quoi|tu as fait quoi|tes taches|tache tu as|fini tes taches|combien de taches tu|tes objectifs)/) || (hasWord(t, ["taches", "tache"]) && hasWord(t, ["fini", "finies", "termine", "terminees"]))) set("whatTask");
+  else if (has(t, /(quelle tache|quelles taches|tu faisais quoi|t as fait quoi|tu as fait quoi|tes taches|tache tu as|fini tes taches|combien de taches tu|tes objectifs|tes tasks|task tu as|fini tes tasks)/) || (hasWord(t, ["taches", "tache", "task", "tasks"]) && hasWord(t, ["fini", "finies", "termine", "terminees", "done"]))) set("whatTask");
   else if (has(t, /(ton role|quel role tu|tu es quel role|t es quel role|tu joues quel role|ton pouvoir|quel est ton role|c est quoi ton role)/)) set("claimRole");
-  else if ((hasWord(t, ["soupconnes", "soupconne", "suspectes"]) && has(t, /(qui|tu)/)) || has(t, /(qui tu soupconnes|qui soupconnes|ton suspect|tu soupconnes qui|qui est le mechant|qui est le traitre|qui est l imposteur|c est qui le mechant|c est qui le traitre|pour qui tu votes|qui tu votes|tu votes pour qui|on vote qui|qui eliminer|qui on elimine)/)) set("suspectWho");
-  else if (has(t, /(on skip|je skip|skip le vote|passer le vote|on passe|personne a eliminer)/)) set("skipVote");
+  else if (keywordIds.some(id => ["kill", "doubleKill", "tripleKill", "pentaKill"].includes(id))) set("killInfo");
+  else if (keywordIds.includes("selfReport")) set("selfReportInfo");
+  else if (keywordIds.includes("vent") && !accusedName) set("ventInfo");
+  else if (keywordIds.includes("report") && !has(t, /(qui|ou|corps|body|victime)/)) set("reportInfo");
+  else if (keywords.some(entry => entry.id === "safe" && (["safe", "clean"].includes(entry.matched) || mentionedNames.length))) set("safeInfo");
+  else if (keywordIds.some(id => ["stack", "camping"].includes(id))) set("stackInfo");
+  else if (keywordIds.includes("alibi")) set("alibiInfo");
+  else if ((hasWord(t, ["soupconnes", "soupconne", "suspectes"]) && has(t, /(qui|tu)/)) || has(t, /(qui tu soupconnes|qui soupconnes|ton suspect|tu soupconnes qui|qui est le mechant|qui est le traitre|qui est l imposteur|c est qui le mechant|c est qui le traitre|pour qui tu votes|qui tu votes|tu votes pour qui|on vote qui|qui eliminer|qui on elimine)/) || keywordIds.some(id => ["sus", "hardSus", "softSus", "impostor"].includes(id))) set("suspectWho");
+  else if (has(t, /(^skip\b|on skip|je skip|skip le vote|skip \?|passer le vote|on passe|personne a eliminer)/)) set("skipVote");
   else if (has(t, /(preuve|prouve|comment tu sais|t es sur|tu es sur|sur de toi|certain)/)) set("proof");
-  else if (has(t, /(t as vu quoi|tu as vu quoi|t as vu quelqu un|tu as vu quelqu un|vu quelque chose|temoin|tu as vu le corps)/)) set("sawWhat");
-  else if (has(t, /(qui est mort|qui a ete tue|qui est la victime|c est qui la victime|corps.*ou|ou.*corps|qui a signale|qui a trouve le corps|pourquoi.*reunion|reunion.*pourquoi)/)) set("bodyInfo");
+  else if (has(t, /(t as vu quoi|tu as vu quoi|t as vu quelqu un|tu as vu quelqu un|vu quelque chose|temoin|tu as vu le corps|vu.*vent|vent.*vu)/)) set("sawWhat");
+  else if (has(t, /(qui est mort|qui a ete tue|qui est la victime|c est qui la victime|corps.*ou|ou.*corps|qui a signale|qui a trouve le corps|pourquoi.*reunion|reunion.*pourquoi|body.*ou|ou.*body|qui est dead|dead.*qui)/) || keywordIds.some(id => ["body", "dead"].includes(id))) set("bodyInfo");
   else if (has(t, /(combien.*en vie|combien.*joueurs.*rest|combien on est|combien de joueurs|on est combien|joueurs en vie)/)) set("aliveCount");
   else if (has(t, /(progression|barre.*tache|combien de taches.*rest|taches restantes|taches finies|avancement)/)) set("tasksProgress");
   else if (has(t, /(qui va gagner|on va gagner|on peut gagner|chances de gagner|victoire|qui gagne)/)) set("winPrediction");
   else if (has(t, /(je suis gentil|je suis innocent|c est pas moi|fais moi confiance|tu me crois|crois moi|je suis pas le mechant|je suis pas mechant)/)) set("trustAuthor");
   else if (has(t, /(suis moi|reste avec moi|viens avec moi|on reste ensemble|protege moi|reste pres de moi)/)) set("followMe");
-  else if (hasWord(t, ["sabotage", "sabotages"]) || has(t, /(lumiere coupee|panne electrique|reparer.*sabotage)/)) set("sabotageInfo");
-  else if (has(t, /(bouton.*urgence|reunion d urgence|appuyer.*urgence)/)) set("emergencyInfo");
+  else if (hasWord(t, ["sabotage", "sabotages"]) || has(t, /(lumiere coupee|panne electrique|reparer.*sabotage)/) || keywordIds.some(id => ["sabotage", "electrical", "elec", "reactor", "rea", "oxygen", "oxy", "cams", "cam", "secu", "admin", "medbay", "med"].includes(id))) set("sabotageInfo");
+  else if (has(t, /(bouton.*urgence|reunion d urgence|appuyer.*urgence|emergency)/)) set("emergencyInfo");
   else if (hasWord(t, ["fantome", "fantomes"]) || has(t, /(je suis mort|apres la mort|quand on meurt|si je meurs)/)) set("ghostInfo");
   // --- Connaissances du jeu ---
   else if (roleMentioned && (isQuestion || hasWord(t, ["pouvoir", "explique", "comment", "quoi", "fait"]))) set("roleInfo");
@@ -196,11 +377,15 @@ export function analyzeBotMessage(text, options = {}) {
   else if (hasWord(t, ["boutique", "skins", "skin", "cataris", "promo", "promos", "acheter", "passe de combat", "magasin"])) set("shopInfo");
   else if (has(t, /(comment jouer|comment on joue|regles|aide moi|aide|objectif du jeu|but du jeu|tutoriel|c est quoi ce jeu|comment gagner|comment on gagne)/)) set("helpRules");
   else if (hasWord(t, ["conseil", "conseils", "astuce", "astuces", "strategie", "technique"])) set("tips");
-  else if (has(t, /(on lance|on commence|vous etes prets|t es pret|tu es pret|vous etes pret|pret a jouer|go go|allez on y va|quand on joue|on attend quoi)/) || (hasWord(t, ["pret", "prets", "lance", "commence"]) && t.split(" ").length <= 6)) set("readyStart");
+  else if (keywordIds.some(id => ["lag", "bug"].includes(id))) set("techInfo");
+  else if (keywordIds.some(id => ["afk", "brb"].includes(id))) set("absenceInfo");
+  else if (keywordIds.some(id => ["jpp", "omg", "pt1", "idk", "jsp", "troll", "noob"].includes(id))) set("reaction");
+  else if (has(t, /(on lance|on commence|vous etes prets|t es pret|tu es pret|vous etes pret|pret a jouer|go go|allez on y va|quand on joue|on attend quoi|ready|start|code du salon|code salon|lobby)/) || (hasWord(t, ["pret", "prets", "lance", "commence"]) && t.split(" ").length <= 6)) set("readyStart");
   else if (has(t, /(reglages|parametres|temps de discussion|duree.*discussion|duree.*vote|roles actives|roles choisis)/)) set("settingsInfo");
   else if (has(t, /^(pourquoi|et toi|t es sur|vraiment|explique|continue|et apres|apres|comment ca|hein|quoi)\??$/) || t.split(" ").length <= 2 && hasWord(t, ["pourquoi", "vraiment", "explique", "continue"])) set("followUp");
+  else if (keywords.length) set("keywordContext");
   else if (has(t, /^(oui|non|ok|d accord|peut etre|jamais|toujours)\b/) && t.split(" ").length <= 4) set("shortAnswer");
-  return { normalized: t, intent, mentionedNames, accusedName, roleMentioned, isQuestion, directToBot };
+  return { normalized: t, intent, mentionedNames, accusedName, roleMentioned, isQuestion, directToBot, keywords, keywordIds, definitionKeyword, style };
 }
 function parseMath(t) {
   const match = t.match(/(-?\d+(?:[.,]\d+)?)\s*([+*/x=-])\s*(-?\d+(?:[.,]\d+)?)/);
@@ -229,7 +414,7 @@ export function composeBotReply(ctx = {}) {
   const botName = ctx.botName || "Biscotte";
   const author = ctx.authorName || "toi";
   const personality = botPersonality(botName);
-  const analysis = analyzeBotMessage(ctx.text || "", { players: ctx.players || [], botName, authorName: author });
+  const analysis = analyzeBotMessage(ctx.text || "", { players: ctx.players || [], botName, authorName: author, authorHistory: ctx.authorHistory || ctx.memory?.authorMessages || [] });
   const intent = analysis.intent;
   const memory = ctx.memory || {};
   const suspect = ctx.suspectName || null;
@@ -241,6 +426,10 @@ export function composeBotReply(ctx = {}) {
   const maps = ctx.maps || [];
   const rooms = ctx.mapRooms || [];
   const aliveCount = ctx.aliveCount ?? (ctx.players || []).filter(p => p.alive).length;
+  const deadNames = ctx.deadNames || (ctx.players || []).filter(p => p.alive === false).map(p => p.name);
+  const deadCount = ctx.deadCount ?? deadNames.length;
+  const sabotageLabel = ctx.sabotage?.label || ctx.sabotageLabel || null;
+  const keyword = analysis.definitionKeyword || analysis.keywords?.[0] || null;
   const candidates = [];
   const add = (...texts) => candidates.push(...texts.filter(Boolean));
 
@@ -249,14 +438,65 @@ export function composeBotReply(ctx = {}) {
     : [`j'étais du côté de ${alibiRoom}, je faisais mes tâches tranquille 🐾`, `vers ${alibiRoom}, j'ai croisé personne de louche`, `j'étais à ${alibiRoom}, loin de tout ça`];
   const suspectText = () => {
     if (!suspect) return ["honnêtement, j'ai pas de suspect clair pour l'instant 🤷", "je sais pas encore, personne m'a paru louche", "pas de suspect net, je préfère observer"];
-    if (level >= 3) return [`je suis presque sûr : c'est ${suspect}, les indices pointent sur lui 👀`, `mon suspect numéro 1, c'est ${suspect}, et de loin`, `${suspect}. je le sens à 100%, faites-moi confiance`];
-    if (level === 2) return [`je soupçonne ${suspect}, il traînait près du corps 👀`, `${suspect} me paraît très louche, il était dans le coin`, `mon suspect, c'est ${suspect}, il était trop près de l'endroit`];
-    return [`je trouve ${suspect} un peu bizarre depuis le début 🤨`, `petit doute sur ${suspect}, mais sans preuve`, `${suspect} a un comportement étrange, je le surveille`];
+    if (level >= 3) return [`hard sus sur ${suspect}, les indices pointent sur lui 👀`, `je suis presque sûr : c'est ${suspect}, mon suspect numéro 1`, `${suspect} impostor, je le sens à 100%, faites-moi confiance`];
+    if (level === 2) return [`${suspect} sus, il traînait près du body 👀`, `je soupçonne ${suspect}, il était dans le coin au mauvais moment`, `mon sus, c'est ${suspect}, trop près de l'endroit`];
+    return [`soft sus sur ${suspect}, un peu bizarre depuis le début 🤨`, `petit doute sur ${suspect}, mais sans preuve`, `${suspect} me paraît louche, je le surveille`];
   };
 
   switch (intent) {
     case "refusePersonal":
       add("ça, je peux pas te le donner, c'est privé 🔒", "non, les infos privées restent privées, même entre chats 🐱", "je garde ça pour moi, demande-moi plutôt un truc sur la partie");
+      break;
+    case "keywordDefinition":
+      if (keyword) add(keyword.meaning + " 🐾", `alors, ${keyword.meaning}`, `facile : ${keyword.meaning}`);
+      break;
+    case "killInfo": {
+      const label = keyword?.label || "kill";
+      if (inLobby) add(`${label} ? ça, ce sera pendant la partie 😼 pour l'instant tout le monde est vivant dans le lobby`, "pas de kill dans le lobby, on attend le start 🎮");
+      else if (ghost) add(deadNames.length ? `côté fantômes, on compte ${deadCount} dead : ${deadNames.join(", ")} 👻 finis tes tasks, ça aide les vivants` : "personne n'est dead pour l'instant, profite-en pour finir tes tasks 👻");
+      else if (analysis.accusedName) add(`${analysis.accusedName} a kill ? si t'as une preuve, je te suis, sinon donne son alibi 👀`, `accusation de kill contre ${analysis.accusedName} notée, qui peut confirmer ?`);
+      else if (deadCount >= 3) add(`on est déjà à ${deadCount} dead${deadNames.length ? " (" + deadNames.join(", ") + ")" : ""}, ça ressemble à un gros enchaînement 😬 restez groupés`, `${deadCount} éliminations, le méchant enchaîne… on vote avec des preuves, pas au hasard`);
+      else if (ctx.victimName) add(`le kill qu'on discute, c'est ${ctx.victimName}${ctx.bodyRoom ? " près de " + ctx.bodyRoom : ""} 😿 qui était dans le coin ?`, `${ctx.victimName} est dead${ctx.bodyRoom ? " vers " + ctx.bodyRoom : ""}, il nous faut les alibis`);
+      else add("un kill sans body signalé ? dis-moi qui est dead et où, on enquête 👀", "qui a été éliminé exactement ? donne le nom et la salle");
+      break;
+    }
+    case "ventInfo":
+      add(inLobby ? "les vents, ce sont les passages secrets de la carte, on les verra en partie 🕳️" : suspect && level >= 2 ? `un vent ? je surveille ${suspect}, il traînait bizarrement 👀 si tu l'as vu sortir d'un passage, dis la salle` : "si quelqu'un sort d'un vent devant toi, c'est très sus sauf si c'est l'Ingénieur 👀 tu l'as vu où ?", "vent repéré ? donne le pseudo et la salle, c'est un gros indice");
+      break;
+    case "reportInfo":
+      add(ctx.victimName ? `report fait pour ${ctx.victimName}${ctx.bodyRoom ? " près de " + ctx.bodyRoom : ""} 🚨 on discute, puis on vote` : "pour report, approche-toi du body et appuie sur SIGNALER 🚨", "report = réunion immédiate, prépare ton alibi 🐾");
+      break;
+    case "selfReportInfo":
+      add(ctx.reporterName ? `self report possible : ${ctx.reporterName} a signalé le body, mais ça peut aussi être un gentil qui l'a trouvé 🤨 demande-lui son trajet` : "self report, c'est sus, mais il faut comparer avec l'alibi de celui qui a report 👀");
+      break;
+    case "safeInfo": {
+      const named = analysis.mentionedNames.find(name => normalizeBotText(name) !== normalizeBotText(author));
+      if (named && suspect && normalizeBotText(named) === normalizeBotText(suspect) && level >= 2) add(`${named} safe ? moi je le trouve encore sus, il était près du body 👀`, `pas si safe pour moi, ${named} doit donner un alibi solide`);
+      else if (named) add(`ok, ${named} safe pour l'instant 🐾 on le laisse faire ses tasks`, `${named} clean, noté. on surveille les autres`);
+      else add("safe, c'est celui qu'on peut croire. toi, t'as un alibi solide ? 🐱", "qui tu trouves safe dans cette partie ?");
+      break;
+    }
+    case "stackInfo":
+      add(keyword?.id === "camping" ? "camping près d'une task ou d'un body, c'est sus 👀 qui attendait là exactement ?" : "stack tous ensemble, bonne idée : le méchant n'osera pas kill devant témoins 🐾", "restez en stack après la réunion, mais finissez quand même les tasks 🔧");
+      break;
+    case "alibiInfo":
+      add(...alibiText().map(text => `mon alibi : ${text}`), suspect ? `demande aussi l'alibi de ${suspect}, le sien m'intéresse 👀` : "à toi : t'étais où, et quelle task tu faisais ?");
+      break;
+    case "techInfo":
+      add(keyword?.id === "lag" ? "lag ? recharge la page une fois, ferme les autres applis, et reviens vite, on t'attend 🐾" : "bug ? dis-moi ce qui bloque exactement, et recharge la page si ton écran est figé 🔧", "si ça rame, attends quelques secondes avant de recliquer partout, ça aide");
+      break;
+    case "absenceInfo":
+      add(inLobby ? "AFK ou brb, pas de souci, dis ready quand tu reviens 🐾" : "quelqu'un AFK, c'est embêtant pour les tasks… on le laisse revenir, mais on surveille 👀", "brb noté, reviens vite, la partie continue 🎮");
+      break;
+    case "reaction":
+      if (keyword?.id === "troll") add("un troll, ça embête tout le monde 😿 on l'ignore et on joue sérieusement, ok ?", "troll ou pas, il nous faut des preuves avant de voter 👀");
+      else if (keyword?.id === "noob") add("noob ou pro, on a tous commencé un jour 🐱 je t'explique un truc si tu veux", "doucement avec les noobs, on est là pour s'amuser 🐾");
+      else if (keyword?.id === "jpp") add("jpp aussi 😹 respire, on reprend l'enquête tranquillement", "on souffle un coup, puis on trouve le sus 🐾");
+      else if (keyword?.id === "omg") add("omg oui 😱 raconte, t'as vu quoi exactement ?", "quoi quoi quoi ? dis-nous tout 👀");
+      else add("tkt, jsp non plus sur tout, mais on va trouver ensemble 🐾", "pas grave si tu sais pas, dis-moi ce que t'as vu, même un petit truc");
+      break;
+    case "keywordContext":
+      if (keyword) add(`${keyword.meaning}. ${inLobby ? "on est encore dans le lobby, ready quand tu veux 🎮" : suspect ? `dans cette partie, mon sus reste ${suspect} 👀` : "dans cette partie, donne-moi un indice et je t'aide"}`, `tu parles de ${keyword.label} ? ${keyword.meaning}`);
       break;
     case "insult":
       add("hé, doucement 😿 on est là pour jouer, pas pour se disputer", "ok ok, je prends pas mal, mais restons cool 🐾", "les insultes font pas avancer l'enquête, qui tu soupçonnes plutôt ?", "miaou... je préfère quand on est gentils, on continue la partie ?");
@@ -392,7 +632,7 @@ export function composeBotReply(ctx = {}) {
       else add(...suspectText(), ctx.secondSuspectName && suspect ? `entre ${suspect} et ${ctx.secondSuspectName}, je penche pour ${suspect}` : null);
       break;
     case "skipVote":
-      add(level >= 2 && suspect ? `skip ? alors que ${suspect} est si louche ? moi je vote ${suspect}` : "si on a pas de preuve, skip c'est sage, on évite d'éliminer un innocent", "je suis pour skip si personne est sûr, sinon on perd un gentil 😿");
+      add(level >= 2 && suspect ? `skip ? alors que ${suspect} est hard sus ? moi je vote ${suspect}` : "skip si on a pas de preuve, on évite d'éliminer un crewmate innocent", "je suis pour skip si personne est sûr, sinon on perd un gentil 😿");
       break;
     case "proof":
       if (memory.lastIntent === "suspectWho" || memory.lastIntent === "accuseOther") {
@@ -431,10 +671,12 @@ export function composeBotReply(ctx = {}) {
       add(inLobby ? "je suis déjà là, collé au salon 🐾" : "ok, on reste ensemble après la réunion, à deux on est plus en sécurité 🐱", "d'accord, mais si tu me suis partout je vais te soupçonner 😏");
       break;
     case "sabotageInfo":
-      add("un sabotage, c'est les méchants qui cassent un truc : panne électrique, réacteur, portes verrouillées, communications brouillées ou cantine, faut aller réparer vite 🔧", "quand ça sonne, cours réparer, sinon les méchants gagnent du temps ⚠️");
+      if (sabotageLabel) add(`sabotage en cours : ${sabotageLabel} ⚠️ cours réparer, les tasks attendront`);
+      else if (keyword && ["electrical", "elec", "reactor", "rea", "oxygen", "oxy", "cams", "cam", "secu", "admin", "medbay", "med"].includes(keyword.id)) add(keyword.meaning + " 🔧");
+      else add("un sabotage, c'est les méchants qui cassent un truc : elec, réa, portes, communications ou cantine, faut réparer vite 🔧", "quand ça sonne, cours réparer, sinon l'impostor gagne du temps ⚠️");
       break;
     case "emergencyInfo":
-      add("le bouton d'urgence lance une réunion tout de suite, une fois par joueur et par partie 🚨 à utiliser quand t'as un gros doute");
+      add("emergency : le bouton lance une réunion tout de suite, une fois par joueur et par partie 🚨 à utiliser quand t'as un gros doute");
       break;
     case "ghostInfo":
       add(ghost ? "bienvenue chez les fantômes 👻 finis tes tâches, elles comptent toujours !" : "quand tu meurs, tu deviens un fantôme : tu traverses les murs et tu finis tes tâches, mais les vivants te voient pas 👻");
@@ -462,9 +704,11 @@ export function composeBotReply(ctx = {}) {
     case "readyStart":
       if (inLobby) {
         const lobby = ctx.lobby || {};
-        if (lobby.totalHumans && lobby.readyHumans < lobby.totalHumans) add(`moi je suis prêt 🐾 on attend que tout le monde appuie sur PRÊT (${lobby.readyHumans}/${lobby.totalHumans})`);
-        else add("prêt ! 🐾 c'est au créateur de lancer la partie", "moi je suis prêt depuis longtemps, allez on y va 🎮", "prêt prêt prêt ! qui sera le traître ? 👀");
-      } else add("la partie est déjà lancée, concentre-toi sur tes tâches 😄");
+        if (keyword?.id === "code" && lobby.code) add(`le code du lobby, c'est ${lobby.code} 🔑 partage-le à tes copains`, `code : ${lobby.code}, ils rejoignent avec ça 🐾`);
+        else if (keyword?.id === "lobby") add(`on est dans le lobby ${lobby.code || ""}, ${lobby.playerCount || "?"} joueurs, ready quand tout le monde est prêt 🎮`.replace("  ", " "));
+        else if (lobby.totalHumans && lobby.readyHumans < lobby.totalHumans) add(`moi je suis ready 🐾 on attend que tout le monde appuie sur PRÊT (${lobby.readyHumans}/${lobby.totalHumans})`);
+        else add("ready ! 🐾 c'est au créateur de start la partie", "moi je suis prêt depuis longtemps, allez on y va 🎮", "ready ready ready ! qui sera l'impostor ? 👀");
+      } else add("la partie est déjà lancée, concentre-toi sur tes tasks 😄");
       break;
     case "settingsInfo": {
       const lobby = ctx.lobby || {};
@@ -472,7 +716,11 @@ export function composeBotReply(ctx = {}) {
       break;
     }
     case "followUp":
-      if (memory.lastIntent === "suspectWho" || memory.lastIntent === "accuseOther") add(...suspectText());
+      if ((memory.authorAccusations || []).length) {
+        const lastAccusation = memory.authorAccusations[memory.authorAccusations.length - 1];
+        add(`tu m'avais dit que ${lastAccusation.to || lastAccusation} était sus 👀 t'as une preuve de plus, ou on compare les alibis ?`, `je me souviens : tu trouvais ${lastAccusation.to || lastAccusation} sus. on lui demande son alibi ?`);
+      }
+      else if (memory.lastIntent === "suspectWho" || memory.lastIntent === "accuseOther") add(...suspectText());
       else if (memory.lastIntent === "whereWereYou" || memory.lastIntent === "accuseMe") add(...alibiText());
       else if (memory.lastIntent === "joke") add(...JOKES);
       else add(suspect ? `je te disais : mon doute, c'est ${suspect} 👀 et toi, t'en penses quoi ?` : "je te disais que j'ai pas de suspect clair, raconte-moi ce que t'as vu toi");
@@ -490,17 +738,65 @@ export function composeBotReply(ctx = {}) {
   }
 
   if (!candidates.length) candidates.push("miaou ? 🐱");
+  const style = analysis.style || analyzeBotStyle(ctx.text || "", memory.authorMessages || []);
+  const adaptStyle = value => {
+    let out = String(value || "").trim();
+    if (style.angry) {
+      out = out.replace(/😹|😏|🙃|🎉|✨/g, "").replace(/\s+/g, " ").trim();
+      if (!/^(ok|doucement|je comprends|on se calme|respire)/i.test(out)) out = "ok, on se calme 🐾 " + out.charAt(0).toLocaleLowerCase("fr") + out.slice(1);
+      if (out.length > 130) out = out.slice(0, 127).replace(/\s+\S*$/, "") + "…";
+      return out;
+    }
+    if (style.sms) {
+      if (!["keywordDefinition", "sabotageInfo"].includes(intent)) out = out
+        .replace(/je sais pas/gi, "jsp").replace(/pourquoi/gi, "pk").replace(/parce que/gi, "pcq")
+        .replace(/s'il te plaît/gi, "stp").replace(/t'inquiète/gi, "tkt").replace(/beaucoup/gi, "bcp")
+        .replace(/vraiment/gi, "vrmt").replace(/suspect/gi, "sus").replace(/méchant/gi, "impostor")
+        .replace(/coéquipier/gi, "crewmate").replace(/tâches/gi, "tasks").replace(/tâche/gi, "task")
+        .replace(/corps/gi, "body").replace(/signaler/gi, "report").replace(/passage secret/gi, "vent")
+        .replace(/électricité/gi, "elec").replace(/réacteur/gi, "réa").replace(/caméras/gi, "cams")
+        .replace(/prêt/gi, "ready").replace(/bien joué/gi, "gg");
+      const firstWord = out.split(/\s+/)[0].replace(/[^\p{L}\p{N}-]/gu, "");
+      const properNames = new Set([author, botName, ...(ctx.players || []).map(player => player.name)]);
+      if (!properNames.has(firstWord)) out = out.charAt(0).toLocaleLowerCase("fr") + out.slice(1);
+      // Petite faute légère occasionnelle, comme un vrai joueur pressé.
+      if (random() < 0.14) out = out.replace(/je suis/i, "jsuis").replace(/c'est/i, "c").replace(/tu es/i, "t'es");
+      return out;
+    }
+    if (style.formal) {
+      out = out.charAt(0).toLocaleUpperCase("fr") + out.slice(1);
+      if (!/[.!?…]$/.test(out.replace(/\s*\p{Extended_Pictographic}\s*$/u, ""))) out += ".";
+      return out;
+    }
+    if (style.funny && random() < 0.45 && !/\b(mdr|lol)\b/i.test(out)) out = pickFrom(["mdr ", "lol ", "haha "], random) + out;
+    return out;
+  };
+  const followUpQuestion = () => {
+    if (style.angry || intent === "keywordDefinition" || intent === "insult" || intent === "refusePersonal") return "";
+    if (random() >= 0.34) return "";
+    if (inLobby) return pickFrom([" tu es ready ?", " on start quand tout le monde est prêt ?", " tu veux une astuce ou une blague ?"], random);
+    if (ghost) return pickFrom([" tu finis tes tasks avec moi ?", " tu as vu qui t'a eu ?"], random);
+    if (suspect && ["suspectWho", "accuseOther", "killInfo", "ventInfo", "bodyInfo"].includes(intent)) return ` tu penses aussi que ${suspect} est sus ?`;
+    if (["whereWereYou", "alibiInfo", "whatTask"].includes(intent)) return " et toi, ton alibi c'est quoi ?";
+    if (["skipVote", "safeInfo", "stackInfo"].includes(intent)) return " on vote ou on skip, toi ?";
+    return pickFrom([" toi, tu soupçonnes qui ?", " t'as vu un truc louche ?", " on reste en stack après ?"], random);
+  };
   const used = new Set(memory.usedTexts || []);
-  const fresh = candidates.filter(text => !used.has(text));
-  let text = pickFrom(fresh.length ? fresh : candidates, random);
-  // Répétition de la même question : le bot s'en souvient.
-  if (memory.lastIntent === intent && (memory.askedCount || 0) >= 1 && intent !== "joke" && random() < 0.65) {
-    text = pickFrom(["je te l'ai déjà dit 😄 ", "encore ? bon, je répète : ", "tu me l'as déjà demandé, mais ok : "], random) + text;
-  } else if (random() < 0.22 && personality.openers.some(Boolean)) {
-    const opener = pickFrom(personality.openers, random);
-    if (opener && !text.startsWith(opener)) text = opener + text;
+  const shuffledCandidates = [...candidates].sort(() => random() - 0.5);
+  let text = "";
+  for (const candidate of shuffledCandidates) {
+    let adapted = adaptStyle(candidate);
+    if (memory.lastIntent === intent && (memory.askedCount || 0) >= 1 && intent !== "joke" && random() < 0.65) {
+      adapted = adaptStyle(pickFrom(["je te l'ai déjà dit 😄 ", "encore ? bon, je répète : ", "tu me l'as déjà demandé, mais ok : "], random) + candidate);
+    } else if (!style.angry && random() < 0.18 && personality.openers.some(Boolean)) {
+      const opener = pickFrom(personality.openers, random);
+      if (opener && !adapted.startsWith(opener)) adapted = opener + adapted;
+    }
+    adapted += followUpQuestion();
+    if (!style.angry && random() < 0.24 && !/\p{Extended_Pictographic}/u.test(adapted)) adapted += " " + pickFrom(personality.emojis, random);
+    if (adapted.length > 160) adapted = adapted.slice(0, 157).replace(/\s+\S*$/, "") + "…";
+    text = adapted;
+    if (!used.has(text)) break;
   }
-  if (random() < 0.3 && !/\p{Extended_Pictographic}/u.test(text)) text += " " + pickFrom(personality.emojis, random);
-  if (text.length > 160) text = text.slice(0, 157).replace(/\s+\S*$/, "") + "…";
-  return { text, intent, analysis };
+  return { text, intent, analysis, style };
 }

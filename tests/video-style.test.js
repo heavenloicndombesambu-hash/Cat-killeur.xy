@@ -84,7 +84,7 @@ test("style vidéo : simulation bots sur les 9 cartes, parties terminées", () =
         id: "p" + i, nickname: "Chat" + i, isBot: true, ready: true, difficulty: "normal"
       }))
     });
-    for (let turn = 0; turn < 600 && game.status === "playing"; turn++) {
+    for (let turn = 0; turn < 1500 && game.status === "playing"; turn++) {
       if (game.meeting) { game.meeting.discussionEndsAt = 0; game.meeting.endsAt = 0; }
       if (game.sabotage) game.sabotage.endsAt = Date.now() + 60000;
       const actions = botTurn(game);

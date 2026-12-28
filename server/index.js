@@ -6,11 +6,16 @@ import pg from "pg";
 import { ADMIN_CODE_CELL_REASON, cellMessage, decideAdminCodeClaim, hasAdminCode } from "./admin-code.js";
 import { dailyShopSelection, dailyShopPriceFor } from "./daily-shop.js";
 import { composeBotReply, analyzeBotMessage } from "./bot-brain.js";
-import { createGame, publicGame, normalizeRoomSettings, ROLE_CATALOG, CLASSIC_ROLES, DISCUSSION_OPTIONS, VOTE_OPTIONS, PLAYER_SPEED_OPTIONS, VISION_OPTIONS, KILL_COOLDOWN_OPTIONS, TASK_COUNT_OPTIONS, EMERGENCY_OPTIONS, MAP_NAMES, normalizeMapName, mapCatalogSummary, publicMapData, movePlayer, completeTask, startTask, useVent, eliminatePlayer, useRolePower, startSabotage, repairSabotage, reportBody, callEmergencyMeeting, sendMeetingMessage, vote, botTurn } from "./game-engine.js";
+import { detectInsult, moderationSanction, moderationWarningMessage, MODERATION_STRIKE_WINDOW_MS } from "./moderation.js";
+import { createGame, publicGame, normalizeRoomSettings, ROLE_CATALOG, CLASSIC_ROLES, DISCUSSION_OPTIONS, VOTE_OPTIONS, PLAYER_SPEED_OPTIONS, VISION_OPTIONS, KILL_COOLDOWN_OPTIONS, TASK_COUNT_OPTIONS, EMERGENCY_OPTIONS, MAP_NAMES, normalizeMapName, mapCatalogSummary, publicMapData, movePlayer, completeTask, startTask, useVent, eliminatePlayer, useRolePower, startSabotage, repairSabotage, reportBody, callEmergencyMeeting, sendMeetingMessage, vote, botTurn, addModerationMeetingMessage } from "./game-engine.js";
 const scrypt=promisify(scryptCallback);
 const pool=process.env.DATABASE_URL?new pg.Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.NODE_ENV==="production"?{rejectUnauthorized:false}:undefined,max:8,idleTimeoutMillis:30000,connectionTimeoutMillis:10000}):null;
 let databaseReady=false;
 let globalAnnouncement=null; // annonce admin en memoire, expiree automatiquement
+// Modération du chat : signalements des bots en mémoire (et en base si
+// disponible), avertissements automatiques, cellule en cas de récidive.
+const moderationReports=[];
+const moderationCells=new Map();
 const SESSION_COOKIE="ck_session";
 const SESSION_DAYS=30;
 function cookieValue(req,name){const raw=req.headers.cookie||"";for(const part of raw.split(";")){const [key,...value]=part.trim().split("=");if(key===name)return decodeURIComponent(value.join("="));}return null;}
@@ -212,7 +217,7 @@ if(url.pathname==="/api/account/register"&&req.method==="POST"){const body=await
 if(url.pathname==="/api/account/login"&&req.method==="POST"){const body=await readJson(req);const username=cleanNickname(body.username);const password=typeof body.password==="string"?body.password:"";const found=await pool.query("SELECT id,password_hash FROM accounts WHERE username_normalized=$1",[normalizedUsername(username)]);if(!found.rowCount||!(await verifyPassword(password,found.rows[0].password_hash))){sendJson(res,401,{error:"Pseudo ou mot de passe incorrect."});return true;}const client=await pool.connect();try{await client.query("BEGIN");await lockAdminCode(client);const result=await client.query("SELECT id,username,username_normalized,is_admin,admin_source,admin_code_cell_for,admin_listed_username,is_banned,ban_reason,banned_until FROM accounts WHERE id=$1 FOR UPDATE",[found.rows[0].id]);const account=result.rows[0];if(account.is_banned&&(!account.banned_until||new Date(account.banned_until)>new Date())){await client.query("COMMIT");if(isCellBan(account))sendCell(res,account.banned_until);else sendJson(res,403,{error:"Ce compte est suspendu."});return true;}if(account.is_banned)await client.query("UPDATE accounts SET is_banned=FALSE,ban_reason=NULL,banned_until=NULL,updated_at=now() WHERE id=$1",[account.id]);const verdict=await evaluateAdminCode(client,account);if(verdict.decision==="cell"){await client.query("COMMIT");sendCell(res,verdict.cellUntil);return true;}const token=randomBytes(32).toString("base64url");await client.query("INSERT INTO account_sessions(account_id,token_hash,expires_at) VALUES($1,$2,now()+interval '30 days')",[account.id,sessionHash(token)]);await client.query("UPDATE accounts SET last_login_at=now() WHERE id=$1",[account.id]);const profile=await client.query("SELECT cataris,xp,level,wins,losses,equipped_skin_id,equipped_pet_id,equipped_accessory_id,lobby_decoration_id,settings FROM player_profiles WHERE account_id=$1",[account.id]);await client.query("COMMIT");setSessionCookie(res,token);sendJson(res,200,{account:publicAccount({id:account.id,username:account.username,is_admin:account.is_admin,...profile.rows[0]})});}catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}finally{client.release();}return true;}
 if(url.pathname==="/api/account/logout"&&req.method==="POST"){const token=cookieValue(req,SESSION_COOKIE);if(token)await pool.query("DELETE FROM account_sessions WHERE token_hash=$1",[sessionHash(token)]);setSessionCookie(res,"",0);sendJson(res,200,{loggedOut:true});return true;}
 if(url.pathname==="/api/account/history"&&req.method==="GET"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour consulter ton historique."});return true;}const result=await pool.query("SELECT player_name,role_name,team,won,created_at FROM match_history WHERE account_id=$1 ORDER BY created_at DESC LIMIT 30",[account.id]);sendJson(res,200,{matches:result.rows});return true;}
-if(url.pathname==="/api/account/me"&&req.method==="GET"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour accéder à ton compte."});return true;}let warnings=[];try{const found=await pool.query("SELECT id,message,created_at FROM account_warnings WHERE account_id=$1 AND read_at IS NULL ORDER BY created_at ASC LIMIT 10",[account.id]);warnings=found.rows.map(row=>({id:row.id,message:row.message,createdAt:row.created_at}));}catch{warnings=[];}sendJson(res,200,{account:publicAccount(account),warnings});return true;}
+if(url.pathname==="/api/account/me"&&req.method==="GET"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour accéder à ton compte."});return true;}let warnings=[];try{const found=await pool.query("SELECT id,message,created_at FROM account_warnings WHERE account_id=$1 AND read_at IS NULL ORDER BY created_at ASC LIMIT 10",[account.id]);warnings=found.rows.map(row=>({id:row.id,message:row.message,createdAt:row.created_at}));}catch{warnings=[];}let moderationAlerts=[];if(isAdminAccount(account)){try{moderationAlerts=(await listModerationReports()).filter(report=>report.accountId!==account.id).slice(0,5);}catch{moderationAlerts=[];}}sendJson(res,200,{account:publicAccount(account),warnings,moderationAlerts});return true;}
 if(url.pathname==="/api/account/warnings/ack"&&req.method==="POST"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour accéder à ton compte."});return true;}await pool.query("UPDATE account_warnings SET read_at=now() WHERE account_id=$1 AND read_at IS NULL",[account.id]);sendJson(res,200,{acknowledged:true});return true;}
 if(url.pathname==="/api/account/username"&&req.method==="PATCH"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour modifier ton pseudo."});return true;}const body=await readJson(req);const username=cleanNickname(body.username);if(username.length<3||username.length>18||!/^[\p{L}\p{N}_ -]+$/u.test(username)){sendJson(res,400,{error:"Pseudo : 3 à 18 caractères, lettres, chiffres, espaces, tirets ou _."});return true;}const client=await pool.connect();try{await client.query("BEGIN");await lockAdminCode(client);const current=await client.query("SELECT id,username,username_normalized,is_admin,admin_source,admin_code_cell_for,admin_listed_username,is_banned,ban_reason,banned_until FROM accounts WHERE id=$1 FOR UPDATE",[account.id]);if(!current.rowCount){await client.query("ROLLBACK");sendJson(res,401,{error:"Connecte-toi pour modifier ton pseudo."});return true;}const row=current.rows[0];const updated=await client.query("UPDATE accounts SET username=$1,username_normalized=$2,updated_at=now() WHERE id=$3 RETURNING id,username,username_normalized,is_admin,admin_source,admin_code_cell_for,admin_listed_username",[username,normalizedUsername(username),account.id]);const renamed={...row,...updated.rows[0]};const verdict=await evaluateAdminCode(client,renamed);if(verdict.decision==="cell"){await client.query("COMMIT");setSessionCookie(res,"",0);sendCell(res,verdict.cellUntil);return true;}await client.query("COMMIT");sendJson(res,200,{username:renamed.username,isAdmin:isAdminAccount(renamed),catarisInfinite:isAdminAccount(renamed)});}catch(error){await client.query("ROLLBACK").catch(()=>{});if(error.code==="23505")sendJson(res,409,{error:"Ce pseudo est déjà utilisé."});else throw error;}finally{client.release();}return true;}
 if(url.pathname==="/api/account/settings"&&req.method==="GET"){const account=await requireAccount(req);if(!account){sendJson(res,401,{error:"Connecte-toi pour consulter tes réglages."});return true;}sendJson(res,200,{settings:normalizeSettings(account.settings)});return true;}
@@ -335,6 +340,7 @@ async function adminApi(req,res,url){
   const now=Date.now();
   const mappedAccounts=accounts.rows.map(row=>({id:row.id,username:row.username,isAdmin:isAdminAccount(row),isEnvAdmin:isListedAdmin(row.username)||(row.admin_source==="listed"&&row.is_admin&&Boolean(row.admin_listed_username&&ADMIN_USERNAMES.has(row.admin_listed_username))),adminSource:row.admin_source,isCodeAdmin:row.admin_source==="code_7a3"&&row.is_admin,isBanned:row.is_banned,banReason:row.ban_reason,bannedUntil:row.banned_until,cataris:Number(row.cataris),xp:Number(row.xp),level:row.level,wins:row.wins,losses:row.losses,createdAt:row.created_at,lastLoginAt:row.last_login_at}));
   const roomList=[...rooms.values()];
+  const reports=await listModerationReports();
   sendJson(res,200,{
    stats:{
     accounts:mappedAccounts.length,
@@ -345,6 +351,7 @@ async function adminApi(req,res,url){
     gamesPlayed
    },
    announcement:currentAnnouncement(),
+   reports,
    items:items.rows.map(row=>({id:row.id,name:row.name,rarity:row.rarity,category:row.category,isAvailable:row.is_available})),
    sanctioned:mappedAccounts.filter(account=>account.isBanned).map(account=>({...account,remainingMinutes:account.bannedUntil?Math.max(0,Math.ceil((new Date(account.bannedUntil).getTime()-now)/60000)):null})),
    accounts:mappedAccounts,
@@ -722,10 +729,10 @@ function authenticateRoomPlayer(room,body){if(!body||typeof body.playerId!=="str
 async function resolveRoomIdentity(req,body){
  let account=null;
  try{account=await requireAccount(req);}catch{account=null;}
- if(account)return{nickname:cleanNickname(account.username),accountId:account.id,isGuest:false,cosmetics:{skinId:account.equipped_skin_id||null,petId:account.equipped_pet_id||null,accessoryId:account.equipped_accessory_id||null,decorationId:account.lobby_decoration_id||null}};
+ if(account)return{nickname:cleanNickname(account.username),accountId:account.id,isGuest:false,isAdmin:isAdminAccount(account),cosmetics:{skinId:account.equipped_skin_id||null,petId:account.equipped_pet_id||null,accessoryId:account.equipped_accessory_id||null,decorationId:account.lobby_decoration_id||null}};
  const nickname=cleanNickname(body?.nickname);
  if(nickname.length<3||nickname.length>18||!/^[\p{L}\p{N}_ -]+$/u.test(nickname))return{error:"Choisis un pseudo invité de 3 à 18 caractères (lettres, chiffres, espaces, tirets ou _), ou connecte-toi à ton compte."};
- return{nickname,accountId:null,isGuest:true,cosmetics:{skinId:null,petId:null,accessoryId:null,decorationId:null}};
+ return{nickname,accountId:null,isGuest:true,isAdmin:false,cosmetics:{skinId:null,petId:null,accessoryId:null,decorationId:null}};
 }
 const MAX_SPECTATORS=20;
 function authenticateSpectator(room,creds){
@@ -740,7 +747,7 @@ function authenticateSpectator(room,creds){
 function publicRoom(room){let settings;try{settings=normalizeRoomSettings(room.settings);}catch{settings=normalizeRoomSettings();}return{code:room.code,settings,roleCatalog:ROLE_CATALOG,classicRoles:CLASSIC_ROLES,discussionOptions:DISCUSSION_OPTIONS,voteOptions:VOTE_OPTIONS,playerSpeedOptions:PLAYER_SPEED_OPTIONS,visionOptions:VISION_OPTIONS,killCooldownOptions:KILL_COOLDOWN_OPTIONS,taskCountOptions:TASK_COUNT_OPTIONS,emergencyOptions:EMERGENCY_OPTIONS,map:room.map,maps:mapCatalogSummary(),mapData:publicMapData(room.map),maxPlayers:room.maxPlayers,playerCount:room.players.length,botCount:room.botCount,botDifficulty:room.botDifficulty,visibility:room.visibility,status:room.status,spectatorCount:(room.spectators||[]).length,announcement:currentAnnouncement(),chatMessages:(room.chatMessages||[]).slice(-50).map(m=>({id:m.id,playerId:m.playerId,nickname:m.nickname,isBot:Boolean(m.isBot),text:m.text,at:m.at})),players:room.players.map(player=>({id:player.id,nickname:player.nickname,isHost:player.isHost,isBot:Boolean(player.isBot),isGuest:Boolean(player.isGuest),ready:Boolean(player.ready),difficulty:player.isBot?player.difficulty:undefined,cosmetics:player.cosmetics||{skinId:null,petId:null,accessoryId:null,decorationId:null}}))};}
 const BOT_NAMES=["Moustache","Pistache","Pixel","Biscotte","Nuage","Caramel","Pompom","Réglisse","Chaussette","Moka","Flocon","Praline","Kiwi","Bulle","Choco","Sushi","Pollen","Cookie","Plume"];
 const BOT_SKINS=["dragon-jade","ninja-nocturne","dj-neon","explorateur-jungle","yeti-neiges","sorcier-lucioles","detective-vintage","patissier-nuage","champion-etoiles","botaniste-lunaire"];
-const LOBBY_BOT_READY=["Prêt ! 🐾","Moi je suis prêt !","Prête, on lance quand vous voulez 🎮","Présent ! Qui est le traître cette fois ? 👀","Prêt ! Miaou ! 🐱"];
+const LOBBY_BOT_READY=["ready ! 🐾","Moi je suis prêt, gg d'avance !","ready, on start quand vous voulez 🎮","Présent ! Qui sera l'impostor cette fois ? 👀","Prêt ! Miaou ! 🐱","ready wp tout le monde, pas de troll hein 😸"];
 function addLobbyChatMessage(room,player,text){
  room.chatMessages=room.chatMessages||[];
  const message={id:randomUUID(),playerId:player.id,nickname:player.nickname,isBot:Boolean(player.isBot),text,at:Date.now()};
@@ -749,39 +756,158 @@ function addLobbyChatMessage(room,player,text){
  return message;
 }
 
+
+// --- Modération des insultes dans le chat -----------------------------------
+// Un bot signale calmement dans le chat, le signalement part à la
+// modération (mémoire serveur + moderation_actions si la base répond),
+// le joueur reçoit un avertissement automatique visible, la récidive
+// accumule les avertissements puis la cellule courte. Un admin est averti
+// aussi, sans cellule automatique, et l'autre admin voit le signalement.
+function moderationIdentity(player){
+ return player?.accountId?"account:"+player.accountId:"guest:"+normalizedUsername(player?.nickname||"");
+}
+function moderationCellFor(identity,nickname){
+ const nowMs=Date.now();
+ for(const key of [identity,nickname?"guest:"+normalizedUsername(nickname):null]){
+  if(!key)continue;
+  const cell=moderationCells.get(key);
+  if(cell&&cell.until>nowMs)return cell;
+  if(cell)moderationCells.delete(key);
+ }
+ return null;
+}
+async function playerIsAdminForModeration(player){
+ if(player?.isAdmin)return true;
+ if(!player?.accountId||!pool||!databaseReady)return false;
+ try{
+  const found=await pool.query("SELECT username,is_admin FROM accounts WHERE id=$1",[player.accountId]);
+  return found.rowCount?isAdminAccount(found.rows[0]):false;
+ }catch{return false;}
+}
+async function previousModerationStrikes(player,identity){
+ const since=Date.now()-MODERATION_STRIKE_WINDOW_MS;
+ let count=moderationReports.filter(report=>report.identity===identity&&report.at>since).length;
+ if(player?.accountId&&pool&&databaseReady){
+  try{
+   const found=await pool.query("SELECT COUNT(*)::int AS total FROM moderation_actions WHERE action='chat_report' AND target_id=$1 AND created_at>now()-interval '7 days'",[player.accountId]);
+   count=Math.max(count,found.rows[0].total);
+  }catch{/* mémoire serveur seulement */}
+ }
+ return count;
+}
+async function handleChatModeration({room,player,text,channel}){
+ const detection=detectInsult(text);
+ if(!detection.isInsult)return null;
+ const identity=moderationIdentity(player);
+ const nowMs=Date.now();
+ // Anti-spam : le même message répété dans les 2 secondes ne crée pas
+ // plusieurs signalements ; des insultes différentes comptent en récidive.
+ const duplicate=moderationReports.find(report=>report.identity===identity&&report.normalized===detection.normalized&&nowMs-report.at<2000);
+ if(duplicate)return {...duplicate,duplicate:true};
+ const isAdmin=await playerIsAdminForModeration(player);
+ const strike=await previousModerationStrikes(player,identity)+1;
+ const sanction=moderationSanction(strike,{isAdmin});
+ const bot=(room?.players||[]).find(item=>item.isBot);
+ const report={
+  id:randomUUID(),at:nowMs,createdAt:new Date(nowMs).toISOString(),
+  roomCode:room?.code||null,channel,nickname:player.nickname,
+  accountId:player.accountId||null,isGuest:!player.accountId,isAdmin,
+  message:String(text||"").slice(0,160),normalized:detection.normalized,
+  matched:detection.matched,severity:detection.severity,strike,
+  sanctionKind:sanction.kind,sanctionLabel:sanction.label,cellMinutes:sanction.cellMinutes,
+  reporterBot:bot?.nickname||"Modération",identity,
+  warning:moderationWarningMessage(sanction,player.nickname)
+ };
+ moderationReports.push(report);
+ if(moderationReports.length>200)moderationReports.splice(0,moderationReports.length-200);
+ if(sanction.kind==="cell"){
+  const until=nowMs+sanction.cellMinutes*60000;
+  report.cellUntil=new Date(until).toISOString();
+  moderationCells.set(identity,{until,nickname:player.nickname,accountId:player.accountId||null});
+  player.cellUntil=until;player.mutedUntil=until;
+ }
+ if(pool&&databaseReady){
+  try{
+   const metadata={reportId:report.id,roomCode:report.roomCode,channel:report.channel,nickname:report.nickname,message:report.message,matched:report.matched,severity:report.severity,strike:report.strike,sanctionKind:report.sanctionKind,cellMinutes:report.cellMinutes,isAdmin:report.isAdmin,isGuest:report.isGuest,reporterBot:report.reporterBot};
+   await logModeration(pool,null,player.accountId||null,"chat_report","Insulte signalée par un bot",metadata);
+   if(player.accountId){
+    await pool.query("INSERT INTO account_warnings(account_id,actor_id,message) VALUES($1,NULL,$2)",[player.accountId,report.warning.slice(0,300)]);
+    await logModeration(pool,null,player.accountId,sanction.kind==="cell"?"auto_cell":"auto_warn",report.warning,metadata);
+    if(sanction.kind==="cell"&&!isAdmin){
+     await pool.query("UPDATE accounts SET is_banned=TRUE,ban_reason=$1,banned_until=now()+($2::int*interval '1 minute'),updated_at=now() WHERE id=$3",["Cellule modération : insultes répétées",sanction.cellMinutes,player.accountId]);
+     await pool.query("DELETE FROM account_sessions WHERE account_id=$1",[player.accountId]);
+    }
+   }
+  }catch(error){console.error("Journalisation modération impossible (signalement gardé en mémoire) :",error.message);}
+ }
+ return report;
+}
+function moderationAnnouncement(report){
+ return "⚠️ Report envoyé à la modération pour insulte. "+report.warning+" On reste cool ici 🐾";
+}
+async function listModerationReports(){
+ const byId=new Map(moderationReports.map(report=>[report.id,report]));
+ if(pool&&databaseReady){
+  try{
+   const found=await pool.query("SELECT m.id,m.target_id,m.reason,m.metadata,m.created_at,a.username FROM moderation_actions m LEFT JOIN accounts a ON a.id=m.target_id WHERE m.action='chat_report' ORDER BY m.created_at DESC LIMIT 50");
+   for(const row of found.rows){
+    const meta=row.metadata||{};
+    const id=meta.reportId||row.id;
+    if(byId.has(id))continue;
+    byId.set(id,{id,at:new Date(row.created_at).getTime(),createdAt:row.created_at,roomCode:meta.roomCode||null,channel:meta.channel||"chat",nickname:meta.nickname||row.username||"Joueur",accountId:row.target_id,isGuest:Boolean(meta.isGuest),isAdmin:Boolean(meta.isAdmin),message:meta.message||"",matched:meta.matched||[],severity:meta.severity||null,strike:meta.strike||1,sanctionKind:meta.sanctionKind||"warning",cellMinutes:meta.cellMinutes||0,reporterBot:meta.reporterBot||"Modération"});
+   }
+  }catch{/* mémoire serveur seulement */}
+ }
+ return [...byId.values()].sort((a,b)=>b.at-a.at).slice(0,50)
+  .map(({identity,normalized,...report})=>report);
+}
+
 // Réponse intelligente d'un bot dans le salon (cerveau local bot-brain.js) :
 // le bot cité par pseudo répond toujours, une question au groupe reçoit la
 // réponse d'un bot en rotation, mémoire courte par salon (relances, répétitions).
 function lobbyBotReply(room,player,text){
  const bots=room.players.filter(item=>item.isBot);
  if(!bots.length)return null;
- const analysis=analyzeBotMessage(text,{players:room.players.map(item=>({name:item.nickname})),authorName:player.nickname});
+ const analysis=analyzeBotMessage(text,{players:room.players.map(item=>({name:item.nickname})),authorName:player.nickname,authorHistory:(room.chatMessages||[]).filter(m=>m.playerId===player.id).slice(-4).map(m=>m.text)});
  const mentioned=bots.filter(bot=>analysis.mentionedNames.some(name=>name.toLocaleLowerCase("fr")===bot.nickname.toLocaleLowerCase("fr")));
- const social=new Set(["greeting","howAreYou","goodbye","thanks","sorry","compliment","insult","joke","laugh","nameQuestion","ageQuestion","areYouBot","whoCreated","time","date","weather","favorite","generalKnowledge","math","refusePersonal","readyStart","helpRules","tips","roleInfo","rolesList","mapsList","mapInfo","roomsList","shopInfo","settingsInfo","hostInfo","aliveCount","followUp","sabotageInfo","emergencyInfo","ghostInfo","winPrediction"]);
+ const social=new Set(["greeting","howAreYou","goodbye","thanks","sorry","compliment","insult","joke","laugh","nameQuestion","ageQuestion","areYouBot","whoCreated","time","date","weather","favorite","generalKnowledge","math","refusePersonal","readyStart","helpRules","tips","roleInfo","rolesList","mapsList","mapInfo","roomsList","shopInfo","settingsInfo","hostInfo","aliveCount","followUp","sabotageInfo","emergencyInfo","ghostInfo","winPrediction","keywordDefinition","keywordContext","killInfo","ventInfo","reportInfo","selfReportInfo","safeInfo","stackInfo","alibiInfo","techInfo","absenceInfo","reaction","suspectWho","skipVote","bodyInfo"]);
  if(!mentioned.length&&!analysis.isQuestion&&!social.has(analysis.intent))return null;
- room.botChatMemory??={lastIntentByBot:{},askedCountByBot:{},cursor:0};
+ room.botChatMemory??={lastIntentByBot:{},askedCountByBot:{},cursor:0,accusations:[]};
  const memory=room.botChatMemory;
+ memory.accusations??=[];
+ if(analysis.accusedName)memory.accusations.push({from:player.nickname,to:analysis.accusedName});
  const bot=mentioned[0]||bots[(memory.cursor++)%bots.length];
- let settings;try{settings=normalizeRoomSettings(room.settings);}catch{settings=normalizeRoomSettings();}
- const humans=room.players.filter(item=>!item.isBot);
- const reply=composeBotReply({
-  channel:"lobby",text,authorName:player.nickname,botName:bot.nickname,
-  players:room.players.map(item=>({name:item.nickname,alive:true,isBot:Boolean(item.isBot)})),
-  mapName:room.map,mapRooms:publicMapData(room.map).rooms.map(r=>r.name.charAt(0)+r.name.slice(1).toLocaleLowerCase("fr")),
-  maps:mapCatalogSummary(),
-  lobby:{playerCount:room.players.length,maxPlayers:room.maxPlayers,botCount:bots.length,
-   hostName:room.players.find(item=>item.isHost)?.nickname||null,
-   readyHumans:humans.filter(item=>item.ready).length,totalHumans:humans.length,
-   discussionSeconds:settings.discussionSeconds,voteSeconds:settings.voteSeconds,
-   enabledRoles:settings.enabledRoles,mapName:room.map},
-  memory:{lastIntent:memory.lastIntentByBot[bot.id]||null,askedCount:memory.askedCountByBot[bot.id]||0,
-   usedTexts:(room.chatMessages||[]).filter(m=>m.isBot).map(m=>m.text)},
-  now:Date.now()
- });
- if(!reply?.text)return null;
- memory.askedCountByBot[bot.id]=memory.lastIntentByBot[bot.id]===reply.intent?(memory.askedCountByBot[bot.id]||0)+1:0;
- memory.lastIntentByBot[bot.id]=reply.intent;
- return addLobbyChatMessage(room,bot,reply.text);
+ // Rythme humain : délai varié avant la réponse, jamais instantané.
+ const delay=700+Math.floor(Math.random()*1500);
+ const timer=setTimeout(async()=>{
+  if(!rooms.has(room.code)||room.status!=="waiting")return;
+  let settings;try{settings=normalizeRoomSettings(room.settings);}catch{settings=normalizeRoomSettings();}
+  const humans=room.players.filter(item=>!item.isBot);
+  const authorMessages=(room.chatMessages||[]).filter(m=>m.playerId===player.id).slice(-4).map(m=>m.text);
+  const reply=composeBotReply({
+   channel:"lobby",text,authorName:player.nickname,botName:bot.nickname,
+   players:room.players.map(item=>({name:item.nickname,alive:true,isBot:Boolean(item.isBot)})),
+   mapName:room.map,mapRooms:publicMapData(room.map).rooms.map(r=>r.name.charAt(0)+r.name.slice(1).toLocaleLowerCase("fr")),
+   maps:mapCatalogSummary(),
+   lobby:{code:room.code,playerCount:room.players.length,maxPlayers:room.maxPlayers,botCount:bots.length,
+    hostName:room.players.find(item=>item.isHost)?.nickname||null,
+    readyHumans:humans.filter(item=>item.ready).length,totalHumans:humans.length,
+    discussionSeconds:settings.discussionSeconds,voteSeconds:settings.voteSeconds,
+    enabledRoles:settings.enabledRoles,mapName:room.map},
+   authorHistory:authorMessages,
+   memory:{lastIntent:memory.lastIntentByBot[bot.id]||null,askedCount:memory.askedCountByBot[bot.id]||0,
+    authorMessages,authorAccusations:memory.accusations.filter(a=>a.from===player.nickname),
+    usedTexts:(room.chatMessages||[]).filter(m=>m.isBot).map(m=>m.text)},
+   now:Date.now()
+  });
+  if(!reply?.text)return;
+  memory.askedCountByBot[bot.id]=memory.lastIntentByBot[bot.id]===reply.intent?(memory.askedCountByBot[bot.id]||0)+1:0;
+  memory.lastIntentByBot[bot.id]=reply.intent;
+  addLobbyChatMessage(room,bot,reply.text);
+  await persistRoom(room);broadcastRoom(room);
+ },delay);
+ if(timer.unref)timer.unref();
+ return {scheduled:true,delay};
 }
 function seedLobbyBotChat(room){
  // Les bots du salon disent bonjour / « Prêt ! » dans le chat, marqués BOT côté client.
@@ -845,13 +971,38 @@ if(startMatch&&req.method==="POST"){const room=rooms.get(startMatch[1]);if(!room
 const gameMatch=url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/game$/);
 if(gameMatch&&req.method==="GET"){const room=rooms.get(gameMatch[1]),game=games.get(gameMatch[1]);if(!room||!game){sendJson(res,404,{error:"Aucune partie active."});return true;}const creds={playerId:url.searchParams.get("playerId"),playerToken:url.searchParams.get("playerToken"),spectatorId:url.searchParams.get("spectatorId"),spectatorToken:url.searchParams.get("spectatorToken")};const player=authenticateRoomPlayer(room,creds);const spectator=player?null:authenticateSpectator(room,creds);if(!player&&!spectator){sendJson(res,403,{error:"Session de joueur ou de spectateur invalide."});return true;}sendJson(res,200,{game:publicGame(game,player?player.id:spectator.id),spectator:Boolean(spectator)});return true;}
 const gameAction=url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/game\/(move|task|task-start|vent|kill|power|sabotage|repair|report|vote|emergency|chat)$/);
-if(gameAction&&req.method==="POST"){const room=rooms.get(gameAction[1]),game=games.get(gameAction[1]);if(!room||!game){sendJson(res,404,{error:"Aucune partie active."});return true;}const body=await readJson(req);if(authenticateSpectator(room,body)){sendJson(res,403,{error:"Les spectateurs sont en lecture seule : action refusée."});return true;}const player=authenticateRoomPlayer(room,body);if(!player){sendJson(res,403,{error:"Session de joueur invalide."});return true;}try{let result;switch(gameAction[2]){case"move":result=movePlayer(game,player.id,Number(body.x),Number(body.y));break;case"task":result=completeTask(game,player.id,String(body.taskId||""),body.proof);break;case"task-start":result=startTask(game,player.id,String(body.taskId||""));break;case"vent":result=useVent(game,player.id,String(body.action||""),body.targetVentId?String(body.targetVentId):undefined);break;case"kill":result=eliminatePlayer(game,player.id,String(body.targetId||""));break;case"power":result=useRolePower(game,player.id,String(body.power||""),String(body.targetId||""),body.guessRole?String(body.guessRole):undefined);break;case"sabotage":result=startSabotage(game,player.id,String(body.type||""));break;case"repair":result=repairSabotage(game,player.id,body.pointId?String(body.pointId):undefined);break;case"report":result=reportBody(game,player.id,String(body.bodyId||""));break;case"vote":result=vote(game,player.id,String(body.targetId||""));break;case"emergency":result=callEmergencyMeeting(game,player.id);break;case"chat":result=sendMeetingMessage(game,player.id,String(body.text||""));break;}await persistGame(game);broadcastGame(game);sendJson(res,200,{result,game:publicGame(game,player.id)});}catch(error){sendJson(res,400,{error:error.message});}return true;}
+if(gameAction&&req.method==="POST"){const room=rooms.get(gameAction[1]),game=games.get(gameAction[1]);if(!room||!game){sendJson(res,404,{error:"Aucune partie active."});return true;}const body=await readJson(req);if(authenticateSpectator(room,body)){sendJson(res,403,{error:"Les spectateurs sont en lecture seule : action refusée."});return true;}const player=authenticateRoomPlayer(room,body);if(!player){sendJson(res,403,{error:"Session de joueur invalide."});return true;}try{let result;switch(gameAction[2]){case"move":result=movePlayer(game,player.id,Number(body.x),Number(body.y));break;case"task":result=completeTask(game,player.id,String(body.taskId||""),body.proof);break;case"task-start":result=startTask(game,player.id,String(body.taskId||""));break;case"vent":result=useVent(game,player.id,String(body.action||""),body.targetVentId?String(body.targetVentId):undefined);break;case"kill":result=eliminatePlayer(game,player.id,String(body.targetId||""));break;case"power":result=useRolePower(game,player.id,String(body.power||""),String(body.targetId||""),body.guessRole?String(body.guessRole):undefined);break;case"sabotage":result=startSabotage(game,player.id,String(body.type||""));break;case"repair":result=repairSabotage(game,player.id,body.pointId?String(body.pointId):undefined);break;case"report":result=reportBody(game,player.id,String(body.bodyId||""));break;case"vote":result=vote(game,player.id,String(body.targetId||""));break;case"emergency":result=callEmergencyMeeting(game,player.id);break;case"chat":{
+   const cell=moderationCellFor(moderationIdentity(player),player.nickname);
+   if(cell||(player.mutedUntil&&player.mutedUntil>Date.now()))throw new Error("🔒 Tu es en cellule pour insultes répétées, tu ne peux pas parler pour l'instant.");
+   result=sendMeetingMessage(game,player.id,String(body.text||""));
+   const report=await handleChatModeration({room,player,text:result.text,channel:result.ghost?"ghost":"meeting"});
+   if(report&&!report.duplicate){
+    result.moderated=true;
+    addModerationMeetingMessage(game,player.id,moderationAnnouncement(report));
+    if(report.sanctionKind==="cell"){
+     const gamePlayer=game.players.find(item=>item.id===player.id);
+     if(gamePlayer&&gamePlayer.alive){gamePlayer.alive=false;gamePlayer.expelled=true;}
+     if(gamePlayer){gamePlayer.mutedUntil=player.mutedUntil;gamePlayer.cellUntil=player.cellUntil;}
+     const living=game.players.filter(item=>item.alive);
+     const evilAlive=living.filter(item=>game.roles[item.id]?.team==="evil").length;
+     if(game.status==="playing"&&(!evilAlive||evilAlive>=living.length-evilAlive)){game.status="finished";game.winner=evilAlive?"evil":"good";}
+    }
+    result.moderation={strike:report.strike,sanctionKind:report.sanctionKind,cellMinutes:report.cellMinutes,cellUntil:report.cellUntil||null,warning:report.warning,isAdmin:report.isAdmin};
+   }
+   break;
+  }}await persistGame(game);broadcastGame(game);sendJson(res,200,{result,game:publicGame(game,player.id)});}catch(error){sendJson(res,400,{error:error.message});}return true;}
 if(url.pathname==="/api/rooms"&&req.method==="GET"){const available=[...rooms.values()].filter(room=>room.visibility==="public"&&room.status==="waiting"&&room.players.length<room.maxPlayers).map(publicRoom);sendJson(res,200,{rooms:available});return true;}
-if(url.pathname==="/api/rooms"&&req.method==="POST"){const body=await readJson(req);const identity=await resolveRoomIdentity(req,body);if(identity.error){sendJson(res,400,{error:identity.error});return true;}const nickname=identity.nickname;const maxPlayers=Number(body.maxPlayers);const botCount=Number(body.botCount??0);const botDifficulty=typeof body.botDifficulty==="string"?body.botDifficulty:"normal";const map=typeof body.map==="string"?body.map:"";const visibility=body.visibility==="private"?"private":"public";const allowedDifficulties=new Set(["facile","normal","difficile","impossible","demon"]);const allowedMaps=new Set(MAP_NAMES);if(!Number.isInteger(maxPlayers)||maxPlayers<4||maxPlayers>20){sendJson(res,400,{error:"La capacité doit être comprise entre 4 et 20 joueurs."});return true;}if(!allowedMaps.has(map)){sendJson(res,400,{error:"Carte non reconnue."});return true;}if(!Number.isInteger(botCount)||botCount<0||botCount>maxPlayers-1){sendJson(res,400,{error:"Le nombre de bots doit être compris entre 0 et la capacité moins un joueur."});return true;}if(!allowedDifficulties.has(botDifficulty)){sendJson(res,400,{error:"Difficulté des bots non reconnue."});return true;}const playerToken=roomPlayerToken();const player={id:randomUUID(),nickname,accountId:identity.accountId,isGuest:identity.isGuest,cosmetics:identity.cosmetics,isHost:true,isBot:false,ready:false,tokenHash:roomTokenHash(playerToken)};const bots=makeBots(botCount,botDifficulty);const room={code:makeRoomCode(),map,maxPlayers,botCount,botDifficulty,visibility,status:"waiting",settings:(()=>{try{return normalizeRoomSettings(body.settings);}catch{return normalizeRoomSettings();}})(),players:[player,...bots],spectators:[],chatMessages:[],createdAt:Date.now()};seedLobbyBotChat(room);rooms.set(room.code,room);await persistRoom(room);broadcastRoom(room);sendJson(res,201,{room:publicRoom(room),playerId:player.id,playerToken,nickname:player.nickname,isGuest:player.isGuest});return true;}
+if(url.pathname==="/api/rooms"&&req.method==="POST"){const body=await readJson(req);const identity=await resolveRoomIdentity(req,body);if(identity.error){sendJson(res,400,{error:identity.error});return true;}const nickname=identity.nickname;
+ const createCell=moderationCellFor(identity.accountId?"account:"+identity.accountId:"guest:"+normalizedUsername(nickname),nickname);
+ if(createCell){sendJson(res,403,{error:"🔒 Tu es en cellule pour insultes répétées, reviens quand tu seras calme.",cellUntil:new Date(createCell.until).toISOString()});return true;}
+ const maxPlayers=Number(body.maxPlayers);const botCount=Number(body.botCount??0);const botDifficulty=typeof body.botDifficulty==="string"?body.botDifficulty:"normal";const map=typeof body.map==="string"?body.map:"";const visibility=body.visibility==="private"?"private":"public";const allowedDifficulties=new Set(["facile","normal","difficile","impossible","demon"]);const allowedMaps=new Set(MAP_NAMES);if(!Number.isInteger(maxPlayers)||maxPlayers<4||maxPlayers>20){sendJson(res,400,{error:"La capacité doit être comprise entre 4 et 20 joueurs."});return true;}if(!allowedMaps.has(map)){sendJson(res,400,{error:"Carte non reconnue."});return true;}if(!Number.isInteger(botCount)||botCount<0||botCount>maxPlayers-1){sendJson(res,400,{error:"Le nombre de bots doit être compris entre 0 et la capacité moins un joueur."});return true;}if(!allowedDifficulties.has(botDifficulty)){sendJson(res,400,{error:"Difficulté des bots non reconnue."});return true;}const playerToken=roomPlayerToken();const player={id:randomUUID(),nickname,accountId:identity.accountId,isGuest:identity.isGuest,isAdmin:Boolean(identity.isAdmin),cosmetics:identity.cosmetics,isHost:true,isBot:false,ready:false,tokenHash:roomTokenHash(playerToken)};const bots=makeBots(botCount,botDifficulty);const room={code:makeRoomCode(),map,maxPlayers,botCount,botDifficulty,visibility,status:"waiting",settings:(()=>{try{return normalizeRoomSettings(body.settings);}catch{return normalizeRoomSettings();}})(),players:[player,...bots],spectators:[],chatMessages:[],createdAt:Date.now()};seedLobbyBotChat(room);rooms.set(room.code,room);await persistRoom(room);broadcastRoom(room);sendJson(res,201,{room:publicRoom(room),playerId:player.id,playerToken,nickname:player.nickname,isGuest:player.isGuest});return true;}
 const joinMatch=url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/join$/);
-if(joinMatch&&req.method==="POST"){const room=rooms.get(joinMatch[1]);if(!room){sendJson(res,404,{error:"Ce salon n'existe pas."});return true;}if(room.status!=="waiting"||room.players.length>=room.maxPlayers){sendJson(res,409,{error:"Ce salon est complet ou fermé."});return true;}const body=await readJson(req);const identity=await resolveRoomIdentity(req,body);if(identity.error){sendJson(res,400,{error:identity.error});return true;}const nickname=identity.nickname;if(room.players.some(player=>!player.isBot&&player.nickname.toLocaleLowerCase("fr")===nickname.toLocaleLowerCase("fr"))){sendJson(res,409,{error:"Ce pseudo est déjà utilisé dans ce salon, choisis-en un autre."});return true;}const playerToken=roomPlayerToken();const player={id:randomUUID(),nickname,accountId:identity.accountId,isGuest:identity.isGuest,cosmetics:identity.cosmetics,isHost:false,isBot:false,ready:false,tokenHash:roomTokenHash(playerToken)};room.players.push(player);const greeter=room.players.find(item=>item.isBot);if(greeter)addLobbyChatMessage(room,greeter,"Salut "+nickname+" ! 👋");await persistRoom(room);broadcastRoom(room);sendJson(res,200,{room:publicRoom(room),playerId:player.id,playerToken,nickname:player.nickname,isGuest:player.isGuest});return true;}
+if(joinMatch&&req.method==="POST"){const room=rooms.get(joinMatch[1]);if(!room){sendJson(res,404,{error:"Ce salon n'existe pas."});return true;}if(room.status!=="waiting"||room.players.length>=room.maxPlayers){sendJson(res,409,{error:"Ce salon est complet ou fermé."});return true;}const body=await readJson(req);const identity=await resolveRoomIdentity(req,body);if(identity.error){sendJson(res,400,{error:identity.error});return true;}const nickname=identity.nickname;
+ const joinCell=moderationCellFor(identity.accountId?"account:"+identity.accountId:"guest:"+normalizedUsername(nickname),nickname);
+ if(joinCell){sendJson(res,403,{error:"🔒 Tu es en cellule pour insultes répétées, reviens quand tu seras calme.",cellUntil:new Date(joinCell.until).toISOString()});return true;}
+ if(room.players.some(player=>!player.isBot&&player.nickname.toLocaleLowerCase("fr")===nickname.toLocaleLowerCase("fr"))){sendJson(res,409,{error:"Ce pseudo est déjà utilisé dans ce salon, choisis-en un autre."});return true;}const playerToken=roomPlayerToken();const player={id:randomUUID(),nickname,accountId:identity.accountId,isGuest:identity.isGuest,isAdmin:Boolean(identity.isAdmin),cosmetics:identity.cosmetics,isHost:false,isBot:false,ready:false,tokenHash:roomTokenHash(playerToken)};room.players.push(player);const greeter=room.players.find(item=>item.isBot);if(greeter)addLobbyChatMessage(room,greeter,"Salut "+nickname+" ! 👋");await persistRoom(room);broadcastRoom(room);sendJson(res,200,{room:publicRoom(room),playerId:player.id,playerToken,nickname:player.nickname,isGuest:player.isGuest});return true;}
 const spectateMatch=url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/spectate$/);
-if(spectateMatch&&req.method==="POST"){const room=rooms.get(spectateMatch[1]);if(!room){sendJson(res,404,{error:"Ce salon n'existe pas."});return true;}if(room.status==="finished"){sendJson(res,409,{error:"Cette partie est terminée."});return true;}room.spectators=room.spectators||[];if(room.spectators.length>=MAX_SPECTATORS){sendJson(res,409,{error:"Nombre maximum de spectateurs atteint ("+MAX_SPECTATORS+")."});return true;}const body=await readJson(req);let nickname="Spectateur";let account=null;try{account=await requireAccount(req);}catch{account=null;}if(account)nickname=cleanNickname(account.username);else if(body.nickname!==undefined){nickname=cleanNickname(body.nickname);if(nickname.length<3||nickname.length>18||!/^[\p{L}\p{N}_ -]+$/u.test(nickname)){sendJson(res,400,{error:"Pseudo de spectateur : 3 à 18 caractères (lettres, chiffres, espaces, tirets ou _)."});return true;}}const spectatorToken=roomPlayerToken();const spectator={id:randomUUID(),nickname,accountId:account?.id??null,tokenHash:roomTokenHash(spectatorToken),createdAt:Date.now()};room.spectators.push(spectator);await persistRoom(room);broadcastRoom(room);const game=games.get(room.code);sendJson(res,201,{room:publicRoom(room),spectatorId:spectator.id,spectatorToken,nickname:spectator.nickname,game:game?publicGame(game,spectator.id):null});return true;}
+if(spectateMatch&&req.method==="POST"){const room=rooms.get(spectateMatch[1]);if(!room){sendJson(res,404,{error:"Ce salon n'existe pas."});return true;}if(room.status==="finished"){sendJson(res,409,{error:"Cette partie est terminée."});return true;}room.spectators=room.spectators||[];if(room.spectators.length>=MAX_SPECTATORS){sendJson(res,409,{error:"Nombre maximum de spectateurs atteint ("+MAX_SPECTATORS+")."});return true;}const body=await readJson(req);let nickname="Spectateur";let account=null;try{account=await requireAccount(req);}catch{account=null;}if(account)nickname=cleanNickname(account.username);else if(body.nickname!==undefined){nickname=cleanNickname(body.nickname);if(nickname.length<3||nickname.length>18||!/^[\p{L}\p{N}_ -]+$/u.test(nickname)){sendJson(res,400,{error:"Pseudo de spectateur : 3 à 18 caractères (lettres, chiffres, espaces, tirets ou _)."});return true;}}const spectatorToken=roomPlayerToken();const spectator={id:randomUUID(),nickname,accountId:account?.id??null,isAdmin:account?isAdminAccount(account):false,tokenHash:roomTokenHash(spectatorToken),createdAt:Date.now()};room.spectators.push(spectator);await persistRoom(room);broadcastRoom(room);const game=games.get(room.code);sendJson(res,201,{room:publicRoom(room),spectatorId:spectator.id,spectatorToken,nickname:spectator.nickname,game:game?publicGame(game,spectator.id):null});return true;}
 const inviteMatch=url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/invite$/);
 if(inviteMatch&&req.method==="POST"){
  if(!pool||!databaseReady){sendJson(res,503,{error:"Les invitations entre amis exigent les comptes et la base de données. Sans base, partage simplement le code du salon : "+inviteMatch[1]+"."});return true;}
@@ -878,7 +1029,23 @@ const requestedMap=body.map??body.settings?.map;
 if(requestedMap!==undefined){const mapName=normalizeMapName(requestedMap);if(!mapName){sendJson(res,400,{error:"Carte non reconnue."});return true;}room.map=mapName;}
 }catch(error){sendJson(res,400,{error:error.message});return true;}await persistRoom(room);broadcastRoom(room);sendJson(res,200,{room:publicRoom(room)});return true;}
 const lobbyChatMatch=url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/chat$/);
-if(lobbyChatMatch&&req.method==="POST"){const room=rooms.get(lobbyChatMatch[1]);if(!room){sendJson(res,404,{error:"Ce salon n'existe pas."});return true;}const body=await readJson(req);if(authenticateSpectator(room,body)){sendJson(res,403,{error:"Les spectateurs regardent le salon sans parler."});return true;}const player=authenticateRoomPlayer(room,body);if(!player){sendJson(res,403,{error:"Session de joueur invalide. Rejoins de nouveau le salon."});return true;}if(room.status!=="waiting"){sendJson(res,409,{error:"Le chat du salon est fermé pendant la partie : discute en réunion !"});return true;}const text=String(body.text||"").replace(/\s+/g," ").trim().slice(0,160);if(!text){sendJson(res,400,{error:"Écris un message avant d'envoyer."});return true;}const now=Date.now();if(now-(player.lastLobbyChatAt||0)<700){sendJson(res,400,{error:"Doucement, laisse les autres chats parler !"});return true;}player.lastLobbyChatAt=now;const message=addLobbyChatMessage(room,player,text);lobbyBotReply(room,player,text);await persistRoom(room);broadcastRoom(room);sendJson(res,201,{message,room:publicRoom(room)});return true;}
+if(lobbyChatMatch&&req.method==="POST"){const room=rooms.get(lobbyChatMatch[1]);if(!room){sendJson(res,404,{error:"Ce salon n'existe pas."});return true;}const body=await readJson(req);if(authenticateSpectator(room,body)){sendJson(res,403,{error:"Les spectateurs regardent le salon sans parler."});return true;}const player=authenticateRoomPlayer(room,body);if(!player){sendJson(res,403,{error:"Session de joueur invalide. Rejoins de nouveau le salon."});return true;}if(room.status!=="waiting"){sendJson(res,409,{error:"Le chat du salon est fermé pendant la partie : discute en réunion !"});return true;}const text=String(body.text||"").replace(/\s+/g," ").trim().slice(0,160);if(!text){sendJson(res,400,{error:"Écris un message avant d'envoyer."});return true;}const now=Date.now();if(now-(player.lastLobbyChatAt||0)<700){sendJson(res,400,{error:"Doucement, laisse les autres chats parler !"});return true;}const cell=moderationCellFor(moderationIdentity(player),player.nickname);
+ if(cell||(player.mutedUntil&&player.mutedUntil>now)){sendJson(res,403,{error:"🔒 Tu es en cellule pour insultes répétées, tu ne peux pas parler pour l'instant.",cellUntil:new Date(cell?.until||player.mutedUntil).toISOString()});return true;}
+ player.lastLobbyChatAt=now;const message=addLobbyChatMessage(room,player,text);
+ const report=await handleChatModeration({room,player,text,channel:"lobby"});
+ let moderation=null;
+ if(report&&!report.duplicate){
+  const bot=room.players.find(item=>item.isBot);
+  addLobbyChatMessage(room,bot||{id:"moderation",nickname:"Modération",isBot:false},moderationAnnouncement(report));
+  moderation={strike:report.strike,sanctionKind:report.sanctionKind,cellMinutes:report.cellMinutes,cellUntil:report.cellUntil||null,warning:report.warning,isAdmin:report.isAdmin};
+  if(report.sanctionKind==="cell"){
+   const index=room.players.findIndex(item=>item.id===player.id);
+   if(index>=0){const [removed]=room.players.splice(index,1);if(removed.isHost&&room.players.length)(room.players.find(item=>!item.isBot)||room.players[0]).isHost=true;}
+  }
+ }else if(!report){
+  lobbyBotReply(room,player,text);
+ }
+ await persistRoom(room);broadcastRoom(room);sendJson(res,201,{message,moderation,room:publicRoom(room)});return true;}
 const readyMatch=url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/ready$/);
 if(readyMatch&&req.method==="POST"){const room=rooms.get(readyMatch[1]);if(!room){sendJson(res,404,{error:"Ce salon n'existe pas."});return true;}const body=await readJson(req);const player=authenticateRoomPlayer(room,body);if(!player){sendJson(res,403,{error:"Session de joueur invalide. Rejoins de nouveau le salon."});return true;}player.ready=body.ready===true;await persistRoom(room);broadcastRoom(room);sendJson(res,200,{ready:player.ready,room:publicRoom(room)});return true;}
 const kickMatch=url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/kick$/);
