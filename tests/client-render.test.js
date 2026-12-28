@@ -51,7 +51,9 @@ test("joystick : arrêt net global, pas de déplacement fantôme (27/12)", () =>
 
 test("pas de flash : les positions seules ne reconstruisent pas l'écran (27/12)", () => {
   assert.match(app, /function liveGameSignature\(game\)/);
-  assert.match(app, /if\(signature===state\.liveSignature\)\{refreshLiveHud\(data\.game\);refreshMeeting\(data\.game\);return;\}/);
+  // En partie seulement : depuis le lobby, la même signature doit quand même
+  // faire entrer le joueur en partie (régression multijoueur 28/12).
+  assert.match(app, /if\(document\.querySelector\("#game-live"\)&&signature===state\.liveSignature\)\{refreshLiveHud\(data\.game\);refreshMeeting\(data\.game\);return;\}/);
   // Les positions visuelles ne sont effacées qu'à une nouvelle partie.
   assert.match(app, /if\(state\.renderedGameId!==game\.id\)\{gameVisualPlayers\.clear\(\)/);
   // L'animation d'entrée ne se rejoue plus à chaque mise à jour.
