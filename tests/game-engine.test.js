@@ -13,6 +13,9 @@ function completeWithMiniGame(game,player,task){
  else if(type==="code")proof.code=sol.code;
  else if(type==="tri")proof.placements=sol.placements;
  else if(type==="nettoyage")proof.cleaned=sol.cleaned;
+ else if(type==="memoire")proof.sequence=sol.sequence;
+ else if(type==="scan")proof.heldMs=2400;
+ else if(type==="antenne")proof.value=sol.target;
  else proof.states=sol.states;
  return completeTask(game,player.id,task.id,proof);
 }

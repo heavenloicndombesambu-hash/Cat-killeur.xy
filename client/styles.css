@@ -196,7 +196,7 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .live-actions .action-button.danger{background:linear-gradient(135deg,#a93e4b,#722936);color:#fff;border:1px solid #e27a83;box-shadow:0 3px 0 #4e1b25}.live-actions .action-button.danger:active{transform:translateY(2px);box-shadow:0 1px 0 #4e1b25}.live-actions .action-button:disabled{opacity:.45;cursor:not-allowed}
 
 /* Réglages, classement, spectateur (ajout 2026-12-26) */
-.setting-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 4px;border-bottom:1px solid #ffffff1f;font-weight:700}
+.setting-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 4px;border-bottom:1px solid #ffffff1f;font-weight:700;flex-wrap:wrap}
 .setting-row input[type="checkbox"]{width:26px;height:26px;accent-color:#2bd8bd}
 .setting-row input[type="range"]{flex:1;max-width:220px;accent-color:#2bd8bd}
 .leaderboard-table{width:100%;border-collapse:collapse}
@@ -979,3 +979,27 @@ body.ck-in-game .meeting-alert p{font-size:17px;font-weight:850;color:#ffe3e3;te
 @media(prefers-reduced-motion:reduce){
  .lobby-cat-wrap,.role-lineup-cat{animation:none}
 }
+
+/* Gameplay MAX : tension, sprint, fin de partie, nouveaux mini-jeux */
+.tension-banner{position:absolute;top:calc(env(safe-area-inset-top,0px) + 54px);left:50%;transform:translateX(-50%);z-index:8;padding:6px 14px;border-radius:999px;background:#263238d9;color:#ffe082;font-weight:950;font-size:13px;letter-spacing:.04em;pointer-events:none;white-space:nowrap}
+.tension-banner.level-2{background:#e65100e6;color:#fff;animation:ck-tension-pulse 1s ease-in-out infinite}
+.tension-banner.level-3{background:#b71c1ce6;color:#fff;animation:ck-tension-pulse .55s ease-in-out infinite}
+@keyframes ck-tension-pulse{0%,100%{transform:translateX(-50%) scale(1)}50%{transform:translateX(-50%) scale(1.07)}}
+.stamina-bar{position:absolute;left:calc(env(safe-area-inset-left,0px) + 14px);bottom:calc(env(safe-area-inset-bottom,0px) + 128px);z-index:7;width:104px;height:16px;border-radius:999px;background:#10201dcc;border:2px solid #ffffff44;overflow:hidden;pointer-events:none}
+.stamina-bar span{position:absolute;inset:0;display:grid;place-items:center;font-size:9px;font-weight:950;color:#fff;text-shadow:0 1px 2px #000;z-index:1}
+.stamina-bar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#00e5ff,#69f0ae);transition:width .18s linear}
+.stamina-bar.low i{background:linear-gradient(90deg,#ff5252,#ff9100)}
+.end-board{width:min(92vw,430px);max-height:46vh;overflow:auto;background:#12082ecc;border:2px solid #ffd74066;border-radius:16px;padding:12px 14px;text-align:left}
+.end-board h3{margin:0 0 8px;color:#ffd740;font-size:16px;text-align:center}
+.end-row{display:flex;justify-content:space-between;gap:10px;padding:5px 6px;border-radius:8px;color:#eceff1;font-size:13px}
+.end-row small{color:#b0bec5;white-space:nowrap}
+.end-row.mine{background:#ffd74026;outline:1px solid #ffd74088}
+.end-reward{margin:10px 0 0;text-align:center;color:#69f0ae;font-weight:950}
+.scan-pad{display:grid;place-items:center;gap:6px;height:150px;border-radius:18px;background:radial-gradient(circle at 50% 40%,#1b5e20,#0d2b12);border:3px dashed #69f0ae88;font-size:54px;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+.scan-pad span{font-size:13px;font-weight:950;color:#c8e6c9;letter-spacing:.06em}
+.scan-pad.scanning{border-style:solid;box-shadow:0 0 26px #69f0ae88 inset}
+.scan-fill{background:linear-gradient(90deg,#69f0ae,#00e5ff)}
+.antenna-track{position:relative;height:46px;border-radius:12px;background:#12082e;border:2px solid #ffffff33;overflow:hidden;margin-bottom:16px}
+.antenna-zone{position:absolute;top:0;bottom:0;background:#43a047aa;border-left:2px solid #69f0ae;border-right:2px solid #69f0ae}
+.antenna-needle{position:absolute;top:0;bottom:0;width:5px;margin-left:-2px;background:#ffd740;box-shadow:0 0 10px #ffd740}
+@media (prefers-reduced-motion:reduce){.tension-banner{animation:none}}

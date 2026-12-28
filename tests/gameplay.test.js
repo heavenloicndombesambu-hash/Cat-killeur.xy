@@ -26,6 +26,9 @@ function proofFromChallenge(started, game, playerId) {
   else if (ch.type === "code") proof.code = ch.code;
   else if (ch.type === "tri") proof.placements = sol.placements;
   else if (ch.type === "nettoyage") proof.cleaned = ch.spots;
+  else if (ch.type === "memoire") proof.sequence = ch.sequence;
+  else if (ch.type === "scan") proof.heldMs = 2400;
+  else if (ch.type === "antenne") proof.value = ch.target;
   else proof.states = [true, true, true, true];
   return proof;
 }
@@ -55,7 +58,7 @@ test("réglages du créateur : vitesse, vision, recharge, tâches, urgences", ()
   assert.equal(fallback.taskCount, 6);
 });
 
-test("6 mini-jeux de tâches : preuve serveur obligatoire et vérifiée", () => {
+test("9 mini-jeux de tâches : preuve serveur obligatoire et vérifiée", () => {
   const game = createGame(room());
   const good = game.players.find(p => game.roles[p.id].team === "good" && !p.isBot)
     || game.players.find(p => game.roles[p.id].team === "good");
@@ -80,7 +83,7 @@ test("6 mini-jeux de tâches : preuve serveur obligatoire et vérifiée", () => 
     const proof = proofFromChallenge(started, game, good.id);
     assert.equal(completeTask(game, good.id, task.id, proof).task.completed, true);
   }
-  assert.equal(game.taskProgress, 6);
+  assert.equal(game.taskProgress, 9);
 });
 
 test("passages secrets : méchants et Ingénieur, voyage, témoin, invisibilité", () => {
