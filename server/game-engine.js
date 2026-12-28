@@ -245,7 +245,7 @@ export function publicGame(game,viewerId) {
   };
   return {
     id:game.id,roomCode:game.roomCode,map:gameMap(game).name,mapData:publicMapData(game.map),status:game.status,settings:normalizeRoomSettings(game.settings),
-    aliveCount:game.players.filter(p=>p.alive).length,totalPlayers:game.players.length,
+    aliveCount:game.players.filter(p=>p.alive).length,totalPlayers:game.players.length,evilCount:Object.values(game.roles).filter(r=>r.team==="evil").length,neutralCount:Object.values(game.roles).filter(r=>r.team==="neutral").length,roleRevealPlayers:game.players.map(p=>({id:p.id,nickname:p.nickname,isBot:p.isBot,cosmetics:p.cosmetics||{skinId:null,petId:null,accessoryId:null,decorationId:null}})),
     yourVisionRadius:Number.isFinite(vision)?vision:null,
     players:game.players.filter(visiblePlayer).map(p=>({id:p.id,nickname:p.disguiseUntil>now()&&p.disguiseName?p.disguiseName:p.nickname,isBot:p.isBot,alive:p.alive,ghost:!p.alive,x:p.x,y:p.y,disguised:!!(p.disguiseUntil>now()),inVent:p.id===viewerId?!!p.inVent:false,ventingUntil:p.ventAnimUntil||0,cosmetics:p.cosmetics||{skinId:null,petId:null,accessoryId:null,decorationId:null}})),
     youAreGhost:!!viewer&&!viewer.alive,
@@ -1271,7 +1271,7 @@ function botReplyContext(game,bot,message){
     mapName:map.name,mapRooms:map.rooms.map(r=>r.name.charAt(0)+r.name.slice(1).toLocaleLowerCase("fr")),
     maps:mapCatalogSummary(),
     taskProgress:game.taskProgress,totalTasks:effectiveTotalTasks(game),
-    aliveCount:game.players.filter(p=>p.alive).length,totalPlayers:game.players.length,
+    aliveCount:game.players.filter(p=>p.alive).length,totalPlayers:game.players.length,evilCount:Object.values(game.roles).filter(r=>r.team==="evil").length,neutralCount:Object.values(game.roles).filter(r=>r.team==="neutral").length,roleRevealPlayers:game.players.map(p=>({id:p.id,nickname:p.nickname,isBot:p.isBot,cosmetics:p.cosmetics||{skinId:null,petId:null,accessoryId:null,decorationId:null}})),
     discussionLeftSec:(meeting.discussionEndsAt-now())/1000,voteOpen:now()>=meeting.discussionEndsAt,
     killerName:killerEvent?game.players.find(p=>p.id===killerEvent.playerId)?.nickname||null:null,
     memory:{

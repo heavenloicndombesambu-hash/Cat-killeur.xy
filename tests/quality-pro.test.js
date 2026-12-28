@@ -72,7 +72,7 @@ test("qualité pro : simulation tout-bots, parties terminées sur les 9 cartes",
   }
 });
 
-test("qualité pro : client sols clairs, murs, meubles, zoom et écrans nets", () => {
+test("qualité pro : client carte métallique, murs, meubles, zoom et écrans nets", () => {
   const client = readFileSync(new URL("../client/app.js", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../client/styles.css", import.meta.url), "utf8");
   assert.match(client, /function buildMapLayer/);
@@ -80,7 +80,7 @@ test("qualité pro : client sols clairs, murs, meubles, zoom et écrans nets", (
   assert.match(client, /data\?\.doors/);
   assert.match(client, /function drawFurnitureShape/);
   assert.match(client, /o\.kind!=="wall"/);
-  assert.match(client, /viewW=aspect<0\.9\?470/);
+  assert.match(client, /viewW=aspect<0\.9\?430/);
   assert.match(client, /strokeText\(label/);
   assert.doesNotMatch(client, /among us/i);
   assert.match(styles, /Qualité pro 2026-12-28/);

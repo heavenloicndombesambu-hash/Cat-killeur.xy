@@ -244,6 +244,46 @@ document.addEventListener("click",event=>{
   const roles=preset.dataset.roomPreset==="classic"?(state.room.classicRoles||[]):[...catalog.good,...catalog.evil,...catalog.neutral];
   updateRoomSettings({enabledRoles:roles});
 });
+
+/* Style vidéo CAT KILLEUR : décor sombre métallique original, nos chats et
+   nos skins. Aucun dessin ni nom repris d'un autre jeu. */
+function catCanvasHtml(player,index,className="lobby-cat"){
+ const cosmetics=player.cosmetics||{};
+ const base=player.id===state.playerId?PLAYER_COLORS[0]:PLAYER_COLORS[(index+1)%PLAYER_COLORS.length];
+ const palette=skinStyle(cosmetics.skinId,base);
+ return '<canvas class="skin-preview '+className+'" width="120" height="104" data-preview-transparent="1"'
+  +' data-preview-skin="'+escapeHtml(cosmetics.skinId||"")+'" data-preview-pet="'+escapeHtml(cosmetics.petId||"")+'"'
+  +' data-preview-accessory="'+escapeHtml(cosmetics.accessoryId||"")+'" data-preview-decoration="'+escapeHtml(cosmetics.decorationId||"")+'"'
+  +' data-preview-color="'+palette[0]+'" data-preview-accent="'+palette[1]+'" role="img" aria-label="Chat de '+escapeHtml(player.nickname)+'"></canvas>';
+}
+function lobbySceneHtml(room){
+ const humans=room.players.filter(player=>!player.isBot);
+ const readyHumans=humans.filter(player=>player.ready).length;
+ const allReady=room.players.length>=4&&room.players.every(player=>player.isBot||player.ready);
+ const lastByPlayer={};
+ for(const m of room.chatMessages||[])lastByPlayer[m.playerId]=m;
+ const spots=[[50,62],[30,58],[70,58],[18,72],[82,72],[40,76],[60,76],[24,44],[76,44],[50,42],[12,56],[88,56],[35,34],[65,34],[15,84],[85,84],[42,88],[58,88],[28,88],[72,88]];
+ const cats=room.players.map((player,index)=>{
+  const spot=spots[index%spots.length],msg=lastByPlayer[player.id];
+  const bubble=msg&&Date.now()-msg.at<45000?'<span class="lobby-bubble">'+escapeHtml(String(msg.text).slice(0,42))+'</span>':"";
+  return '<div class="lobby-cat-wrap'+(player.id===state.playerId?" is-self":"")+'" style="left:'+spot[0]+'%;top:'+spot[1]+'%;z-index:'+(20+Math.round(spot[1]))+'">'
+   +bubble+catCanvasHtml(player,index)
+   +'<b>'+escapeHtml(player.nickname)+(player.id===state.playerId?" (toi)":"")+'</b>'
+   +'<small>'+(player.isHost?"★ HÔTE · ":"")+(player.isBot?"BOT · ":"")+((player.isBot||player.ready)?"✓ PRÊT":"⏳ PAS PRÊT")+'</small></div>';
+ }).join("");
+ return '<section class="lobby-scene'+(room.players.length>10?" many":"")+'" aria-label="Salon des chats">'
+  +'<div class="lobby-wall-panel lobby-wall-left" aria-hidden="true"><i></i><i></i><i></i></div>'
+  +'<div class="lobby-wall-panel lobby-wall-right" aria-hidden="true"><i></i><i></i><i></i></div>'
+  +'<div class="lobby-seats" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>'
+  +'<div class="lobby-crates" aria-hidden="true"><span></span><span></span><span></span></div>'
+  +'<div class="lobby-info-panel"><span>CODE</span><b>'+escapeHtml(room.code)+'</b>'
+  +'<small>'+room.playerCount+' / '+room.maxPlayers+' chats · '+(room.visibility==="private"?"Privé":"Public")+'</small>'
+  +'<small>'+escapeHtml(room.map)+'</small></div>'
+  +'<div class="lobby-status-panel"><b>'+(allReady?"PRÊT À DÉMARRER !":"EN ATTENTE DES CHATS…")+'</b>'
+  +'<small>'+readyHumans+'/'+humans.length+' humains prêts</small></div>'
+  +'<div class="lobby-countdown" id="lobby-countdown" hidden><span>DÉMARRAGE DANS</span><b id="lobby-countdown-number">3</b></div>'
+  +cats+'</section>';
+}
 function lobbyChatHtml(room){
  const messages=room.chatMessages||[];
  return '<section class="lobby-chat" aria-label="Chat du salon"><h3>💬 CHAT DU SALON</h3>'
@@ -265,10 +305,15 @@ function lobbyScreen(room){
  /* Partie déjà lancée (événement temps réel, actualisation ou reconnexion) :
     on entre en partie automatiquement, on ne reste jamais bloqué au lobby. */
  if(room.status==="playing"||room.status==="finished"){state.room=room;loadLiveGame();return;}
- const lobbyInput=document.querySelector("#lobby-chat-input");const lobbyWasFocused=document.activeElement===lobbyInput;if(lobbyInput)state.lobbyDraft=lobbyInput.value;state.room=room;setScreen("play","Salon "+room.code,"EN LIGNE / SALON");view.innerHTML=`<div class="lobby-card"><div class="card-kicker" style="text-align:center">CODE DU SALON · PARTAGE-LE AVEC TON ÉQUIPE</div><div class="code-display">${room.code}</div><div class="form-actions" style="justify-content:center"><button class="action-button muted" data-action="copy-code">COPIER LE CODE</button><span class="room-count">${room.playerCount}/${room.maxPlayers} JOUEURS</span></div>${lobbyChatHtml(room)}<div class="notice-box" style="margin-top:18px">Carte : <b>${escapeHtml(room.map)}</b> · Salon ${room.visibility==="private"?"privé":"public"}. Les joueurs présents sont synchronisés avec le serveur lors de l'actualisation.</div><p class="notice-box">Bots configurés : <b>${room.botCount??0}</b> · Difficulté : <b>${escapeHtml(room.botDifficulty??"normal")}</b>${room.spectatorCount?` · ${room.spectatorCount} spectateur(s)`:""}</p>${state.account&&!state.spectator?`<form id="invite-form" class="form-actions"><input name="username" maxlength="18" required placeholder="Pseudo de l'ami à inviter" style="flex:1"><button class="action-button muted" type="submit">INVITER</button></form>`:""}${roomSettingsHtml(room)}<h3>JOUEURS DANS LE SALON · ${room.players.filter(player=>!player.isBot&&player.ready).length}/${room.players.filter(player=>!player.isBot).length} HUMAINS PRÊTS</h3><div class="player-grid">${room.players.map(player=>`<div class="player-tile"><span>${player.isHost?"★":player.isBot?"◆":"●"}</span>${escapeHtml(player.nickname)}${player.id===state.playerId?" (toi)":""}${player.isHost?"<small>HÔTE</small>":player.isBot?"<small>BOT · "+escapeHtml(player.difficulty)+"</small>":""}<small class="ready-label ${player.isBot||player.ready?"is-ready":"is-waiting"}">${player.isBot||player.ready?"✓ PRÊT":"⏳ PAS PRÊT"}</small>${room.players.find(item=>item.id===state.playerId)?.isHost&&!player.isHost?`<button class="kick-button" data-kick="${player.id}" type="button">RETIRER</button>`:""}</div>`).join("")}</div><div class="form-actions"><button class="action-button" data-action="toggle-ready">${room.players.find(player=>player.id===state.playerId)?.ready?"ANNULER PRÊT":"JE SUIS PRÊT"}</button>${room.players.find(player=>player.id===state.playerId)?.isHost?`<button class="action-button" data-action="start-game" ${room.players.length>=4&&room.players.every(player=>player.isBot||player.ready)?"":"disabled"}>${room.players.length<4?"IL FAUT 4 JOUEURS":room.players.every(player=>player.isBot||player.ready)?"🚀 LANCER LA PARTIE":"EN ATTENTE DES PRÊTS…"}</button>`:`<button class="action-button" type="button" disabled>⏳ LE CHEF LANCERA LA PARTIE</button>`}<button class="action-button muted" data-action="refresh-lobby">↻ ACTUALISER</button><button class="action-button muted" data-action="leave-room">QUITTER LE SALON</button></div><p class="screen-intro" style="margin-top:15px">Le salon est synchronisé en direct. L’hôte lance la partie lorsque tous les joueurs humains sont prêts.</p></div>`;if(state.playerToken&&state.playerId){const url="/api/rooms/"+room.code+"/stream?playerId="+encodeURIComponent(state.playerId)+"&playerToken="+encodeURIComponent(state.playerToken);state.liveStream=new EventSource(url);state.liveStream.addEventListener("room",event=>{const data=JSON.parse(event.data);if(!data.room||state.room?.code!==data.room.code)return;if(data.room.status==="playing"||data.room.status==="finished"){state.room=data.room;loadLiveGame();return;}if(JSON.stringify(data.room)!==JSON.stringify(state.room))lobbyScreen(data.room);});state.liveStream.addEventListener("game",()=>loadLiveGame());state.liveStream.onerror=()=>{};}const lobbyBox=document.querySelector("#lobby-messages");if(lobbyBox)lobbyBox.scrollTop=lobbyBox.scrollHeight;if(lobbyWasFocused){const input=document.querySelector("#lobby-chat-input");if(input){input.focus();input.setSelectionRange(input.value.length,input.value.length);}}state.lobbyPoll=setInterval(async()=>{if(!state.room||document.querySelector("#game-live"))return;try{const data=await api("/api/rooms/"+state.room.code);if(data.room.status==="playing"||data.room.status==="finished"){state.room=data.room;loadLiveGame();return;}if(JSON.stringify(data.room)!==JSON.stringify(state.room))lobbyScreen(data.room);}catch(error){notify(error.message);clearInterval(state.lobbyPoll);state.lobbyPoll=null;}},3000);}
+ const lobbyInput=document.querySelector("#lobby-chat-input");const lobbyWasFocused=document.activeElement===lobbyInput;if(lobbyInput)state.lobbyDraft=lobbyInput.value;state.room=room;setScreen("play","Salon "+room.code,"EN LIGNE / SALON");view.innerHTML=`<div class="lobby-card video-lobby">${lobbySceneHtml(room)}<div class="card-kicker" style="text-align:center">CODE DU SALON · PARTAGE-LE AVEC TON ÉQUIPE</div><div class="code-display">${room.code}</div><div class="form-actions" style="justify-content:center"><button class="action-button muted" data-action="copy-code">COPIER LE CODE</button><span class="room-count">${room.playerCount}/${room.maxPlayers} JOUEURS</span></div>${lobbyChatHtml(room)}<div class="notice-box" style="margin-top:18px">Carte : <b>${escapeHtml(room.map)}</b> · Salon ${room.visibility==="private"?"privé":"public"}. Les joueurs présents sont synchronisés avec le serveur lors de l'actualisation.</div><p class="notice-box">Bots configurés : <b>${room.botCount??0}</b> · Difficulté : <b>${escapeHtml(room.botDifficulty??"normal")}</b>${room.spectatorCount?` · ${room.spectatorCount} spectateur(s)`:""}</p>${state.account&&!state.spectator?`<form id="invite-form" class="form-actions"><input name="username" maxlength="18" required placeholder="Pseudo de l'ami à inviter" style="flex:1"><button class="action-button muted" type="submit">INVITER</button></form>`:""}${roomSettingsHtml(room)}<h3>JOUEURS DANS LE SALON · ${room.players.filter(player=>!player.isBot&&player.ready).length}/${room.players.filter(player=>!player.isBot).length} HUMAINS PRÊTS</h3><div class="player-grid">${room.players.map(player=>`<div class="player-tile"><span>${player.isHost?"★":player.isBot?"◆":"●"}</span>${escapeHtml(player.nickname)}${player.id===state.playerId?" (toi)":""}${player.isHost?"<small>HÔTE</small>":player.isBot?"<small>BOT · "+escapeHtml(player.difficulty)+"</small>":""}<small class="ready-label ${player.isBot||player.ready?"is-ready":"is-waiting"}">${player.isBot||player.ready?"✓ PRÊT":"⏳ PAS PRÊT"}</small>${room.players.find(item=>item.id===state.playerId)?.isHost&&!player.isHost?`<button class="kick-button" data-kick="${player.id}" type="button">RETIRER</button>`:""}</div>`).join("")}</div><div class="form-actions"><button class="action-button" data-action="toggle-ready">${room.players.find(player=>player.id===state.playerId)?.ready?"ANNULER PRÊT":"JE SUIS PRÊT"}</button>${room.players.find(player=>player.id===state.playerId)?.isHost?`<button class="action-button" data-action="start-game" ${room.players.length>=4&&room.players.every(player=>player.isBot||player.ready)?"":"disabled"}>${room.players.length<4?"IL FAUT 4 JOUEURS":room.players.every(player=>player.isBot||player.ready)?"🚀 LANCER LA PARTIE":"EN ATTENTE DES PRÊTS…"}</button>`:`<button class="action-button" type="button" disabled>⏳ LE CHEF LANCERA LA PARTIE</button>`}<button class="action-button muted" data-action="refresh-lobby">↻ ACTUALISER</button><button class="action-button muted" data-action="leave-room">QUITTER LE SALON</button></div><p class="screen-intro" style="margin-top:15px">Le salon est synchronisé en direct. L’hôte lance la partie lorsque tous les joueurs humains sont prêts.</p></div>`;paintSkinPreviews(view);if(state.playerToken&&state.playerId){const url="/api/rooms/"+room.code+"/stream?playerId="+encodeURIComponent(state.playerId)+"&playerToken="+encodeURIComponent(state.playerToken);state.liveStream=new EventSource(url);state.liveStream.addEventListener("room",event=>{const data=JSON.parse(event.data);if(!data.room||state.room?.code!==data.room.code)return;if(data.room.status==="playing"||data.room.status==="finished"){state.room=data.room;loadLiveGame();return;}if(JSON.stringify(data.room)!==JSON.stringify(state.room))lobbyScreen(data.room);});state.liveStream.addEventListener("game",()=>loadLiveGame());state.liveStream.onerror=()=>{};}const lobbyBox=document.querySelector("#lobby-messages");if(lobbyBox)lobbyBox.scrollTop=lobbyBox.scrollHeight;if(lobbyWasFocused){const input=document.querySelector("#lobby-chat-input");if(input){input.focus();input.setSelectionRange(input.value.length,input.value.length);}}state.lobbyPoll=setInterval(async()=>{if(!state.room||document.querySelector("#game-live"))return;try{const data=await api("/api/rooms/"+state.room.code);if(data.room.status==="playing"||data.room.status==="finished"){state.room=data.room;loadLiveGame();return;}if(JSON.stringify(data.room)!==JSON.stringify(state.room))lobbyScreen(data.room);}catch(error){notify(error.message);clearInterval(state.lobbyPoll);state.lobbyPoll=null;}},3000);}
 
 
-async function startOnlineGame(){if(!state.room||!state.playerToken)return;try{const data=await api("/api/rooms/"+state.room.code+"/start",{method:"POST",body:JSON.stringify({playerId:state.playerId,playerToken:state.playerToken})});state.game=data.game;renderOnlineGame(data.game);return data;}catch(error){if(/déjà lancée|déjà en cours/.test(error.message)){await loadLiveGame();return;}notify(error.message);}}
+async function startOnlineGame(){if(!state.room||!state.playerToken||state.startingGame)return;state.startingGame=true;
+ const box=document.querySelector("#lobby-countdown"),num=document.querySelector("#lobby-countdown-number");
+ if(box&&num&&!reducedMotion){box.hidden=false;sfx("start");
+  for(const n of [3,2,1]){num.textContent=String(n);await new Promise(resolve=>setTimeout(resolve,550));}
+ }
+ try{const data=await api("/api/rooms/"+state.room.code+"/start",{method:"POST",body:JSON.stringify({playerId:state.playerId,playerToken:state.playerToken})});state.game=data.game;renderOnlineGame(data.game);return data;}catch(error){if(/déjà lancée|déjà en cours/.test(error.message)){await loadLiveGame();return;}notify(error.message);}finally{state.startingGame=false;const b=document.querySelector("#lobby-countdown");if(b)b.hidden=true;}}
 function liveGameSignature(game){const me=game.players.find(pl=>pl.id===state.playerId);const near=me?game.players.filter(pl=>pl.alive&&pl.id!==state.playerId&&Math.hypot(pl.x-me.x,pl.y-me.y)<=125).map(pl=>pl.id).sort().join(","):"";return JSON.stringify([game.id,game.status,game.winner,game.meeting?.id||null,game.lastMeetingResult?.id||null,game.taskProgress,game.totalTasks,game.players.map(pl=>pl.id+":"+(pl.alive?1:0)+":"+pl.nickname+":"+(pl.cosmetics?.skinId||"")),game.yourRole,game.yourLives,game.yourGuessesUsed,game.yourGuessMistakes,game.yourStolenRole,(game.yourTasks||[]).map(t=>t.id+":"+(t.completed?1:0)),(game.bodies||[]).filter(b=>!b.reported).map(b=>b.id),game.sabotage?[game.sabotage.type,(game.sabotage.points||[]).map(pt=>pt.id+":"+(pt.active?1:0)).join(",")]:null,game.yourVent?.ventId||null,game.emergencyLeft,game.tasksHidden,game.aliveCount,(game.articles||[]).map(a=>a.id),dockHtml(game,game.yourRole||{role:"Inconnu",team:"unknown"}),near]);}
 function objectiveTarget(game){
  const me=game.players.find(pl=>pl.id===state.playerId);
@@ -288,7 +333,9 @@ function objectiveHtml(game){
  if(!o)return "";
  return '<div class="objective-pill'+(o.urgent?" urgent":"")+'" id="objective-pill">'+o.icon+' <b>'+escapeHtml(o.label)+'</b><span>'+o.dist+'m</span></div>';
 }
-function refreshLiveHud(game){const bar=document.querySelector(".live-progress .task-bar i");if(bar)bar.style.width=(game.totalTasks?Math.round(game.taskProgress/game.totalTasks*100):0)+"%";const label=document.querySelector(".live-progress b");if(label)label.textContent=game.taskProgress+" / "+game.totalTasks;const count=document.querySelector(".live-player-count");if(count)count.textContent=(game.aliveCount??game.players.filter(pl=>pl.alive).length)+" JOUEURS EN VIE";const pill=document.querySelector("#objective-pill");const obj=objectiveTarget(game);if(pill&&obj){pill.className="objective-pill"+(obj.urgent?" urgent":"");pill.innerHTML=obj.icon+" <b>"+escapeHtml(obj.label)+"</b><span>"+obj.dist+"m</span>";}else if(pill&&!obj)pill.remove();const me=game.players.find(pl=>pl.id===state.playerId);document.querySelectorAll("[data-game-task]").forEach(btn=>{const t=(game.yourTasks||[]).find(x=>x.id===btn.dataset.gameTask);if(t&&me&&typeof t.x==="number"&&!t.completed&&btn.closest(".live-actions")){const d=Math.round(Math.hypot(t.x-me.x,t.y-me.y));btn.textContent=d<=190?"OUVRIR LE MINI-JEU ✓":"VA À LA TÂCHE ("+d+"m)";btn.disabled=d>190;}});}
+function refreshLiveHud(game){const bar=document.querySelector(".live-progress .task-bar i");if(bar)bar.style.width=(game.totalTasks?Math.round(game.taskProgress/game.totalTasks*100):0)+"%";const label=document.querySelector(".live-progress b");if(label)label.textContent=game.taskProgress+" / "+game.totalTasks;const count=document.querySelector(".live-player-count");if(count)count.textContent=(game.aliveCount??game.players.filter(pl=>pl.alive).length)+" JOUEURS EN VIE";const roomLabel=document.querySelector("#live-room-label");if(roomLabel)roomLabel.textContent=currentRoomName(game);
+ document.querySelectorAll("[data-hud-task]").forEach(li=>{const t=(game.yourTasks||[]).find(x=>x.id===li.dataset.hudTask);if(t){li.classList.toggle("done",!!t.completed);li.textContent=(t.completed?"✅ ":"⬜ ")+(t.room||"Tâche")+" : "+t.name;}});
+ const pill=document.querySelector("#objective-pill");const obj=objectiveTarget(game);if(pill&&obj){pill.className="objective-pill"+(obj.urgent?" urgent":"");pill.innerHTML=obj.icon+" <b>"+escapeHtml(obj.label)+"</b><span>"+obj.dist+"m</span>";}else if(pill&&!obj)pill.remove();const me=game.players.find(pl=>pl.id===state.playerId);document.querySelectorAll("[data-game-task]").forEach(btn=>{const t=(game.yourTasks||[]).find(x=>x.id===btn.dataset.gameTask);if(t&&me&&typeof t.x==="number"&&!t.completed&&btn.closest(".live-actions")){const d=Math.round(Math.hypot(t.x-me.x,t.y-me.y));btn.textContent=d<=190?"OUVRIR LE MINI-JEU ✓":"VA À LA TÂCHE ("+d+"m)";btn.disabled=d>190;}});}
 let liveGameLoading=false,liveGameQueued=false;
 async function loadLiveGame(){
  if(!state.room||!state.playerToken)return;
@@ -409,9 +456,12 @@ function drawCatDecoration(ctx,x,y,decorationId,time){
 function paintSkinPreviews(root){
  (root||document).querySelectorAll("canvas.skin-preview").forEach(canvas=>{
   const ctx=canvas.getContext("2d"),W=canvas.width,H=canvas.height;
-  const grad=ctx.createRadialGradient(W/2,H*.42,10,W/2,H*.5,W*.62);grad.addColorStop(0,"#3949ab");grad.addColorStop(1,"#12082e");
-  ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
-  ctx.fillStyle="#ffffff14";for(let i=0;i<14;i++){ctx.beginPath();ctx.arc((i*53)%W,(i*37)%H,1.6,0,Math.PI*2);ctx.fill();}
+  ctx.clearRect(0,0,W,H);
+  if(canvas.dataset.previewTransparent!=="1"){
+   const grad=ctx.createRadialGradient(W/2,H*.42,10,W/2,H*.5,W*.62);grad.addColorStop(0,"#3949ab");grad.addColorStop(1,"#12082e");
+   ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
+   ctx.fillStyle="#ffffff14";for(let i=0;i<14;i++){ctx.beginPath();ctx.arc((i*53)%W,(i*37)%H,1.6,0,Math.PI*2);ctx.fill();}
+  }
   ctx.fillStyle="#00000055";ctx.beginPath();ctx.ellipse(W/2,H-24,52,10,0,0,Math.PI*2);ctx.fill();
   const cosmetics={skinId:canvas.dataset.previewSkin||null,petId:canvas.dataset.previewPet||null,accessoryId:canvas.dataset.previewAccessory||null,decorationId:canvas.dataset.previewDecoration||null};
   const palette=skinStyle(cosmetics.skinId,[canvas.dataset.previewColor||"#00e5ff",canvas.dataset.previewAccent||"#e0f7fa"]);
@@ -427,11 +477,11 @@ function drawCat(ctx,x,y,color="#31d8bd",accent="#eafff8",phase=0,isSelf=false,c
  ctx.save();ctx.translate(x,y-bob);if(moving)ctx.rotate((anim?.dirX||0)*.10+Math.sin(phase)*.045);else ctx.scale(1,1+Math.sin(phase*.45)*.018);
  ctx.fillStyle="#0007";ctx.beginPath();ctx.ellipse(0,20+bob,20-bob*1.4,7-bob*.7,0,0,Math.PI*2);ctx.fill();
  const pawSwing=moving?Math.sin(phase)*6:0;
- ctx.fillStyle=color;ctx.strokeStyle="#20242e";ctx.lineWidth=2;
+ ctx.fillStyle=color;ctx.strokeStyle="#11141d";ctx.lineWidth=2.6;
  for(const [px,off] of [[-11,pawSwing],[11,-pawSwing],[-5,-pawSwing],[5,pawSwing]]){
   ctx.beginPath();ctx.ellipse(px,17+Math.abs(off)*.35,4.6,3.4,0,0,Math.PI*2);ctx.fill();ctx.stroke();}
  ctx.save();ctx.rotate(Math.sin(phase*.65)*.22);ctx.strokeStyle=color;ctx.lineWidth=7;ctx.lineCap="round";ctx.shadowColor=color;ctx.shadowBlur=isSelf?12:4;ctx.beginPath();ctx.moveTo(12,9);ctx.quadraticCurveTo(29,13,25,-5);ctx.stroke();ctx.restore();
- ctx.shadowColor=isSelf?"rgba(0,229,255,.65)":"rgba(16,19,31,.35)";ctx.shadowBlur=isSelf?14:6;ctx.fillStyle=color;ctx.strokeStyle="#20242e";ctx.lineWidth=3;ctx.lineJoin="round";
+ ctx.shadowColor=isSelf?"rgba(0,229,255,.65)":"rgba(16,19,31,.35)";ctx.shadowBlur=isSelf?14:6;ctx.fillStyle=color;ctx.strokeStyle="#11141d";ctx.lineWidth=4;ctx.lineJoin="round";
  ctx.beginPath();ctx.moveTo(-14,-9);ctx.lineTo(-17,-24);ctx.quadraticCurveTo(-16,-28,-11,-24);ctx.lineTo(-4,-17);ctx.quadraticCurveTo(0,-19,4,-17);ctx.lineTo(11,-24);ctx.quadraticCurveTo(16,-28,17,-24);ctx.lineTo(14,-8);ctx.quadraticCurveTo(19,1,13,13);ctx.quadraticCurveTo(0,20,-13,13);ctx.quadraticCurveTo(-19,1,-14,-9);ctx.closePath();ctx.fill();ctx.stroke();
  ctx.shadowBlur=0;
  // Ventre clair, intérieur d'oreilles rose, museau propre.
@@ -493,9 +543,9 @@ function drawFurniture(ctx,x,y,w=54,h=27,color="#9b7955"){
  ctx.fillStyle=color;ctx.fillRect(x,y,w,h);ctx.fillStyle="#e5c99b";ctx.fillRect(x+3,y+3,w-6,4);
  ctx.fillStyle="#3b5148";ctx.fillRect(x+6,y+h-3,6,8);ctx.fillRect(x+w-12,y+h-3,6,8);
 }
-/* Carte pré-dessinée une seule fois (qualité + fluidité) : sols clairs
-   propres, salles fermées par des murs épais avec portes, couloirs lisibles.
-   Identité CAT KILLEUR originale, finition niveau jeu pro. */
+/* Carte pré-dessinée une seule fois : extérieur noir étoilé, murs gris
+   détaillés, sols carrelés damier, couloirs métalliques, salles fermées
+   avec portes. Identité CAT KILLEUR originale, dessins en code. */
 let mapLayerCache={key:null,canvas:null};
 function seededRand(seed){let x=seed*9301+49297;return()=>{x=(x*9301+49297)%233280;return x/233280;};}
 function hexRgb(hex){const n=parseInt(String(hex||"#888888").replace("#",""),16);return [n>>16&255,n>>8&255,n&255];}
@@ -509,87 +559,151 @@ function buildMapLayer(data){
  const center=data?.center||{x:385,y:255,w:230,h:190,label:"CAT AND COW",color:"#4a9eb0"};
  const layer=document.createElement("canvas");layer.width=W;layer.height=H;
  const ctx=layer.getContext("2d");
- // Fond extérieur sombre, puis sol des couloirs clair et propre.
- ctx.fillStyle="#10131f";ctx.fillRect(0,0,W,H);
- const corridor=tint(palettes.path,.62);
- ctx.fillStyle=corridor;ctx.beginPath();ctx.roundRect(6,6,W-12,H-12,18);ctx.fill();
- ctx.save();ctx.beginPath();ctx.roundRect(6,6,W-12,H-12,18);ctx.clip();
- ctx.strokeStyle="rgba(32,38,52,.10)";ctx.lineWidth=1;
- for(let x=6;x<W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
- for(let y=6;y<H;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
- ctx.fillStyle="rgba(255,255,255,.16)";
- for(let x=26;x<W;x+=40)for(let y=26;y<H;y+=40){ctx.beginPath();ctx.arc(x,y,1.6,0,Math.PI*2);ctx.fill();}
- // Bandes de guidage des couloirs principaux.
- ctx.fillStyle=tint(palettes.accent,.35);ctx.globalAlpha=.5;
- ctx.fillRect(6,344,W-12,12);ctx.fillRect(494,6,12,H-12);ctx.globalAlpha=1;
+ const rand=seededRand((data?.name||"cat").split("").reduce((a,c)=>a+c.charCodeAt(0),17));
+ // Extérieur noir étoilé, coque sombre détaillée.
+ ctx.fillStyle="#02040a";ctx.fillRect(0,0,W,H);
+ for(let i=0;i<180;i++){const x=rand()*W,y=rand()*H,r=rand()<.08?1.8:.9;
+  ctx.fillStyle=rand()<.25?"rgba(179,229,252,.9)":"rgba(255,255,255,.75)";
+  ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();}
+ const hull=ctx.createLinearGradient(0,0,W,H);
+ hull.addColorStop(0,"#3a4252");hull.addColorStop(.5,"#232936");hull.addColorStop(1,"#171c28");
+ ctx.fillStyle=hull;ctx.beginPath();ctx.roundRect(3,3,W-6,H-6,24);ctx.fill();
+ ctx.strokeStyle="#05070d";ctx.lineWidth=7;ctx.stroke();
+ ctx.strokeStyle="rgba(207,216,220,.35)";ctx.lineWidth=2;
+ ctx.beginPath();ctx.roundRect(10,10,W-20,H-20,19);ctx.stroke();
+ // Sol métallique des couloirs : damier gris, panneaux, rivets.
+ ctx.save();ctx.beginPath();ctx.roundRect(14,14,W-28,H-28,17);ctx.clip();
+ for(let gx=14;gx<W-14;gx+=42)for(let gy=14;gy<H-14;gy+=42){
+  const even=((gx-14)/42+(gy-14)/42)%2===0;
+  ctx.fillStyle=even?"#596273":"#454e5f";ctx.fillRect(gx,gy,42,42);
+  ctx.fillStyle="rgba(255,255,255,.07)";ctx.fillRect(gx,gy,42,5);
+  ctx.fillStyle="rgba(0,0,0,.16)";ctx.fillRect(gx,gy+37,42,5);
+ }
+ ctx.strokeStyle="rgba(13,17,27,.55)";ctx.lineWidth=2;
+ for(let gx=14;gx<=W-14;gx+=42){ctx.beginPath();ctx.moveTo(gx,14);ctx.lineTo(gx,H-14);ctx.stroke();}
+ for(let gy=14;gy<=H-14;gy+=42){ctx.beginPath();ctx.moveTo(14,gy);ctx.lineTo(W-14,gy);ctx.stroke();}
+ ctx.fillStyle="rgba(236,239,241,.5)";
+ for(let gx=35;gx<W;gx+=84)for(let gy=35;gy<H;gy+=84){
+  for(const[dx,dy]of[[-14,-14],[14,-14],[-14,14],[14,14]]){
+   ctx.beginPath();ctx.arc(gx+dx,gy+dy,1.7,0,Math.PI*2);ctx.fill();}}
+ // Bandes de guidage et câbles des couloirs principaux.
+ ctx.fillStyle="rgba(255,213,79,.72)";ctx.fillRect(14,342,W-28,5);ctx.fillRect(14,353,W-28,5);
+ ctx.fillRect(492,14,5,H-28);ctx.fillRect(503,14,5,H-28);
+ ctx.strokeStyle="rgba(20,26,38,.65)";ctx.lineWidth=7;
+ ctx.beginPath();ctx.moveTo(20,326);ctx.lineTo(W-20,326);ctx.moveTo(20,374);ctx.lineTo(W-20,374);ctx.stroke();
+ ctx.strokeStyle=tint(palettes.accent,.15);ctx.lineWidth=2;ctx.globalAlpha=.55;
+ ctx.beginPath();ctx.moveTo(20,326);ctx.lineTo(W-20,326);ctx.moveTo(20,374);ctx.lineTo(W-20,374);ctx.stroke();
+ ctx.globalAlpha=1;
+ // Place centrale : plaque métallique, anneaux, grande table ronde bleue.
+ ctx.fillStyle="#333c4d";ctx.beginPath();ctx.roundRect(center.x,center.y,center.w,center.h,16);ctx.fill();
+ ctx.save();ctx.beginPath();ctx.roundRect(center.x,center.y,center.w,center.h,16);ctx.clip();
+ for(let gx=center.x;gx<center.x+center.w;gx+=34)for(let gy=center.y;gy<center.y+center.h;gy+=34){
+  if(((gx-center.x)/34+(gy-center.y)/34)%2===0){ctx.fillStyle="rgba(255,255,255,.08)";ctx.fillRect(gx,gy,34,34);}}
+ const ccx=center.x+center.w/2,ccy=center.y+center.h/2;
+ ctx.fillStyle="rgba(0,0,0,.35)";ctx.beginPath();ctx.ellipse(ccx+5,ccy+18,Math.min(88,center.w*.36),Math.min(48,center.h*.28),0,0,Math.PI*2);ctx.fill();
+ const tableGrad=ctx.createRadialGradient(ccx-24,ccy-18,8,ccx,ccy,92);
+ tableGrad.addColorStop(0,"#7fb7d9");tableGrad.addColorStop(.65,"#386b8c");tableGrad.addColorStop(1,"#1d3d55");
+ ctx.fillStyle=tableGrad;ctx.strokeStyle="#0d1420";ctx.lineWidth=5;
+ ctx.beginPath();ctx.ellipse(ccx,ccy,Math.min(88,center.w*.36),Math.min(50,center.h*.29),0,0,Math.PI*2);ctx.fill();ctx.stroke();
+ ctx.strokeStyle="rgba(224,247,250,.55)";ctx.lineWidth=3;
+ ctx.beginPath();ctx.ellipse(ccx,ccy,Math.min(66,center.w*.27),Math.min(36,center.h*.21),0,0,Math.PI*2);ctx.stroke();
+ ctx.fillStyle="rgba(255,255,255,.8)";ctx.font="900 22px system-ui";ctx.textAlign="center";ctx.fillText("🐾",ccx,ccy+8);
  ctx.restore();
- ctx.strokeStyle="#252b38";ctx.lineWidth=6;ctx.beginPath();ctx.roundRect(6,6,W-12,H-12,18);ctx.stroke();
- // Place centrale : sol pâle, motif circulaire, nom discret.
- ctx.fillStyle=tint(center.color,.78);ctx.beginPath();ctx.roundRect(center.x,center.y,center.w,center.h,14);ctx.fill();
- ctx.save();ctx.beginPath();ctx.roundRect(center.x,center.y,center.w,center.h,14);ctx.clip();
- ctx.strokeStyle="rgba(32,38,52,.12)";ctx.lineWidth=2;
- for(let rr=26;rr<Math.max(center.w,center.h);rr+=26){ctx.beginPath();ctx.ellipse(center.x+center.w/2,center.y+center.h/2,rr,rr*.72,0,0,Math.PI*2);ctx.stroke();}
- ctx.restore();
- ctx.strokeStyle="rgba(37,43,56,.55)";ctx.lineWidth=3;ctx.beginPath();ctx.roundRect(center.x,center.y,center.w,center.h,14);ctx.stroke();
- ctx.fillStyle="#2b3242";ctx.font="900 11px system-ui";ctx.textAlign="center";
- ctx.fillText(center.label,center.x+center.w/2,center.y+20);
- // Salles : sol pâle teinté, damier discret, tapis, nom lisible.
+ ctx.strokeStyle="#111722";ctx.lineWidth=4;ctx.beginPath();ctx.roundRect(center.x,center.y,center.w,center.h,16);ctx.stroke();
+ ctx.fillStyle="rgba(10,14,24,.82)";ctx.beginPath();ctx.roundRect(ccx-104,center.y+10,208,24,7);ctx.fill();
+ ctx.strokeStyle="rgba(207,216,220,.4)";ctx.lineWidth=1.5;ctx.stroke();
+ ctx.fillStyle="#eceff1";ctx.font="900 11px system-ui";ctx.textAlign="center";
+ ctx.fillText(center.label,ccx,center.y+26);
+ // Salles : damier gris teinté, ombre intérieure, plaque de nom, détails muraux.
  rooms.forEach((r,i)=>{
-  const floor=tint(r.color,.80);
-  ctx.fillStyle=floor;ctx.fillRect(r.x,r.y,r.w,r.h);
+  ctx.fillStyle="#3d4658";ctx.fillRect(r.x,r.y,r.w,r.h);
   ctx.save();ctx.beginPath();ctx.rect(r.x,r.y,r.w,r.h);ctx.clip();
-  for(let gx=r.x;gx<r.x+r.w;gx+=28)for(let gy=r.y;gy<r.y+r.h;gy+=28){
-   if(((gx-r.x)/28+(gy-r.y)/28)%2===0){ctx.fillStyle="rgba(255,255,255,.20)";ctx.fillRect(gx,gy,28,28);}
+  for(let gx=r.x;gx<r.x+r.w;gx+=34)for(let gy=r.y;gy<r.y+r.h;gy+=34){
+   const even=((gx-r.x)/34+(gy-r.y)/34)%2===0;
+   ctx.fillStyle=even?"#626c7f":"#4b5468";ctx.fillRect(gx,gy,34,34);
+   ctx.fillStyle=mixColor(r.color,"#596273",.78);ctx.globalAlpha=.28;ctx.fillRect(gx,gy,34,34);ctx.globalAlpha=1;
+   ctx.fillStyle="rgba(255,255,255,.06)";ctx.fillRect(gx,gy,34,4);
   }
-  ctx.strokeStyle="rgba(32,38,52,.08)";ctx.lineWidth=1;
-  for(let gx=r.x;gx<=r.x+r.w;gx+=28){ctx.beginPath();ctx.moveTo(gx,r.y);ctx.lineTo(gx,r.y+r.h);ctx.stroke();}
-  for(let gy=r.y;gy<=r.y+r.h;gy+=28){ctx.beginPath();ctx.moveTo(r.x,gy);ctx.lineTo(r.x+r.w,gy);ctx.stroke();}
-  // Tapis central aux couleurs de la salle.
-  ctx.fillStyle=tint(r.color,.45);ctx.globalAlpha=.55;
-  ctx.beginPath();ctx.ellipse(r.x+r.w/2,r.y+r.h/2+14,r.w*.30,r.h*.27,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
-  ctx.strokeStyle=tint(r.color,.15);ctx.lineWidth=3;ctx.stroke();
+  ctx.strokeStyle="rgba(10,14,24,.5)";ctx.lineWidth=1.6;
+  for(let gx=r.x;gx<=r.x+r.w;gx+=34){ctx.beginPath();ctx.moveTo(gx,r.y);ctx.lineTo(gx,r.y+r.h);ctx.stroke();}
+  for(let gy=r.y;gy<=r.y+r.h;gy+=34){ctx.beginPath();ctx.moveTo(r.x,gy);ctx.lineTo(r.x+r.w,gy);ctx.stroke();}
+  // Tapis/zone centrale sombre aux couleurs de la salle.
+  ctx.fillStyle=shade(r.color,.38);ctx.globalAlpha=.5;
+  ctx.beginPath();ctx.ellipse(r.x+r.w/2,r.y+r.h/2+18,r.w*.31,r.h*.27,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+  ctx.strokeStyle=tint(r.color,.25);ctx.lineWidth=3;ctx.stroke();
+  // Panneaux et voyants sur les murs du haut.
+  for(let px=r.x+28;px<r.x+r.w-34;px+=58){
+   ctx.fillStyle="#252d3d";ctx.strokeStyle="#0d1420";ctx.lineWidth=2;
+   ctx.beginPath();ctx.roundRect(px,r.y+18,42,24,4);ctx.fill();ctx.stroke();
+   ctx.fillStyle=i%2?"#69f0ae":"#4dd0e1";ctx.beginPath();ctx.arc(px+10,r.y+30,3,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle="#ffd740";ctx.beginPath();ctx.arc(px+21,r.y+30,3,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle="rgba(236,239,241,.55)";ctx.fillRect(px+29,r.y+25,8,3);ctx.fillRect(px+29,r.y+32,8,3);
+  }
   // Halo de lumière douce.
   const glow=ctx.createRadialGradient(r.x+r.w/2,r.y+r.h/2,8,r.x+r.w/2,r.y+r.h/2,Math.max(r.w,r.h)*.62);
-  glow.addColorStop(0,"rgba(255,248,220,.20)");glow.addColorStop(1,"rgba(255,248,220,0)");
+  glow.addColorStop(0,"rgba(255,248,220,.13)");glow.addColorStop(1,"rgba(255,248,220,0)");
   ctx.fillStyle=glow;ctx.fillRect(r.x,r.y,r.w,r.h);
+  // Ombre intérieure sous les murs (vue légèrement inclinée).
+  ctx.fillStyle="rgba(0,0,0,.28)";ctx.fillRect(r.x,r.y,r.w,18);ctx.fillRect(r.x,r.y,14,r.h);
+  ctx.fillStyle="rgba(255,255,255,.05)";ctx.fillRect(r.x,r.y+r.h-12,r.w,12);
   ctx.restore();
-  // Nom de la salle, sombre sur sol clair, avec barre de couleur.
-  ctx.fillStyle=r.color;ctx.beginPath();ctx.roundRect(r.x+20,r.y+22,7,17,3);ctx.fill();
-  ctx.fillStyle="#232936";ctx.font="900 13px system-ui";ctx.textAlign="left";
-  ctx.fillText(r.n.toUpperCase(),r.x+34,r.y+36);
+  // Plaque du nom de salle.
+  ctx.font="900 12px system-ui";const label=r.n.toUpperCase(),lw=Math.min(r.w-28,ctx.measureText(label).width+34);
+  ctx.fillStyle="rgba(10,14,24,.86)";ctx.beginPath();ctx.roundRect(r.x+18,r.y+46,lw,24,7);ctx.fill();
+  ctx.strokeStyle="rgba(207,216,220,.42)";ctx.lineWidth=1.5;ctx.stroke();
+  ctx.fillStyle=r.color;ctx.beginPath();ctx.roundRect(r.x+25,r.y+52,7,12,3);ctx.fill();
+  ctx.fillStyle="#ffffff";ctx.textAlign="left";ctx.fillText(label,r.x+39,r.y+62);
  });
- // Seuils de portes : bande claire + montants.
+ ctx.restore();
+ // Seuils de portes métalliques avec bandes jaunes/noires.
  (data?.doors||[]).forEach(d=>{
   ctx.save();ctx.translate(d.x,d.y);
   const horizontal=d.side==="top"||d.side==="bottom";
   if(!horizontal)ctx.rotate(Math.PI/2);
-  ctx.fillStyle=tint(palettes.accent,.45);ctx.fillRect(-60,-8,120,16);
-  ctx.fillStyle="rgba(37,43,56,.35)";ctx.fillRect(-60,-2,120,4);
-  ctx.fillStyle="#252b38";ctx.fillRect(-66,-11,9,22);ctx.fillRect(57,-11,9,22);
-  ctx.fillStyle="rgba(255,255,255,.35)";ctx.fillRect(-66,-11,9,4);ctx.fillRect(57,-11,9,4);
+  ctx.fillStyle="#202836";ctx.fillRect(-62,-13,124,26);
+  ctx.fillStyle="#39445a";ctx.fillRect(-58,-9,116,18);
+  ctx.strokeStyle="rgba(207,216,220,.35)";ctx.lineWidth=1.5;ctx.strokeRect(-58,-9,116,18);
+  for(const sx of[-62,48]){ctx.save();ctx.beginPath();ctx.rect(sx,-13,14,26);ctx.clip();
+   for(let k=-2;k<5;k++){ctx.fillStyle=k%2?"#111722":"#ffd740";ctx.save();ctx.translate(sx+7,-13+k*8);ctx.rotate(-.65);ctx.fillRect(-12,-3,24,6);ctx.restore();}
+   ctx.restore();}
+  ctx.fillStyle="#111722";ctx.fillRect(-68,-16,10,32);ctx.fillRect(58,-16,10,32);
+  ctx.fillStyle="#8d99ae";ctx.fillRect(-68,-16,10,5);ctx.fillRect(58,-16,10,5);
+  ctx.fillStyle="#69f0ae";ctx.beginPath();ctx.arc(-63,0,2.6,0,Math.PI*2);ctx.arc(63,0,2.6,0,Math.PI*2);ctx.fill();
   ctx.restore();
  });
- // Murs épais : ombre, corps sombre, reflet sur le dessus.
+ // Murs épais gris sombre : face avant, dessus clair, panneaux et rivets.
  const walls=data?.walls||[];
- ctx.fillStyle="rgba(16,19,31,.35)";
- walls.forEach(w=>ctx.fillRect(w.x+3,w.y+5,w.w,w.h));
+ ctx.fillStyle="rgba(0,0,0,.5)";
+ walls.forEach(w=>ctx.fillRect(w.x+5,w.y+9,w.w,w.h));
  walls.forEach(w=>{
-  ctx.fillStyle="#252b38";ctx.fillRect(w.x,w.y,w.w,w.h);
-  ctx.fillStyle="#39415a";
-  if(w.w>=w.h)ctx.fillRect(w.x,w.y,w.w,5);else ctx.fillRect(w.x,w.y,5,w.h);
-  ctx.fillStyle="rgba(255,255,255,.22)";
-  if(w.w>=w.h)ctx.fillRect(w.x,w.y,w.w,2);else ctx.fillRect(w.x,w.y,2,w.h);
+  const grad=w.w>=w.h?ctx.createLinearGradient(w.x,w.y,w.x,w.y+w.h):ctx.createLinearGradient(w.x,w.y,w.x+w.w,w.y);
+  grad.addColorStop(0,"#5a6579");grad.addColorStop(.38,"#39445a");grad.addColorStop(1,"#1d2535");
+  ctx.fillStyle=grad;ctx.fillRect(w.x,w.y,w.w,w.h);
+  ctx.strokeStyle="#070b13";ctx.lineWidth=2.4;ctx.strokeRect(w.x,w.y,w.w,w.h);
+  ctx.fillStyle="rgba(236,239,241,.5)";
+  if(w.w>=w.h)ctx.fillRect(w.x,w.y,w.w,3);else ctx.fillRect(w.x,w.y,3,w.h);
+  ctx.fillStyle="rgba(0,0,0,.38)";
+  if(w.w>=w.h)ctx.fillRect(w.x,w.y+w.h-4,w.w,4);else ctx.fillRect(w.x+w.w-4,w.y,4,w.h);
+  ctx.strokeStyle="rgba(10,14,24,.55)";ctx.lineWidth=1.6;
+  if(w.w>=w.h){for(let px=w.x+34;px<w.x+w.w-8;px+=42){ctx.beginPath();ctx.moveTo(px,w.y+2);ctx.lineTo(px,w.y+w.h-2);ctx.stroke();}}
+  else{for(let py=w.y+34;py<w.y+w.h-8;py+=42){ctx.beginPath();ctx.moveTo(w.x+2,py);ctx.lineTo(w.x+w.w-2,py);ctx.stroke();}}
+  ctx.fillStyle="rgba(236,239,241,.62)";
+  const steps=Math.max(1,Math.floor(Math.max(w.w,w.h)/42));
+  for(let k=0;k<=steps;k++){
+   const px=w.w>=w.h?w.x+8+(w.w-16)*k/steps:w.x+w.w/2;
+   const py=w.w>=w.h?w.y+w.h/2:w.y+8+(w.h-16)*k/steps;
+   ctx.beginPath();ctx.arc(px,py,1.7,0,Math.PI*2);ctx.fill();}
  });
  return layer;
 }
 function drawGameMap(ctx,time){
  const data=state.game?.mapData,W=1000,H=700;
- const key=(data?.name||"")+"|"+(data?.palette?.floor||"")+"|pro2";
+ const key=(data?.name||"")+"|"+(data?.palette?.floor||"")+"|video-metal-1";
  if(mapLayerCache.key!==key||!mapLayerCache.canvas){
    try{mapLayerCache={key,canvas:buildMapLayer(data)};}catch{mapLayerCache={key,canvas:null};}
  }
  if(mapLayerCache.canvas)ctx.drawImage(mapLayerCache.canvas,0,0,W,H);
- else{ctx.fillStyle="#b9c2d0";ctx.fillRect(0,0,W,H);}
+ else{ctx.fillStyle="#232936";ctx.fillRect(0,0,W,H);}
  if(reducedMotion)return;
  const center=data?.center;
  if(center){
@@ -610,7 +724,9 @@ function drawGameMap(ctx,time){
 function drawFurnitureShape(ctx,o,time=0){
  const label=o.label||"",base=o.color||"#8d6e63",x=o.x,y=o.y,w=o.w,h=o.h,cx=x+w/2,cy=y+h/2;
  ctx.save();
- ctx.fillStyle="rgba(16,19,31,.28)";ctx.beginPath();ctx.roundRect(x+3,y+6,w,h,7);ctx.fill();
+ ctx.fillStyle="rgba(0,0,0,.42)";ctx.beginPath();ctx.roundRect(x+4,y+10,w,h,8);ctx.fill();
+ ctx.fillStyle=shade(base,.52);ctx.strokeStyle="#0d1420";ctx.lineWidth=2.2;
+ ctx.beginPath();ctx.roundRect(x+2,y+7,w-4,h-2,7);ctx.fill();ctx.stroke();
  const body=(fill,stroke="#252b38",lw=2.4)=>{ctx.fillStyle=fill;ctx.strokeStyle=stroke;ctx.lineWidth=lw;ctx.beginPath();ctx.roundRect(x,y,w,h,7);ctx.fill();ctx.stroke();};
  const top=()=>{ctx.fillStyle="rgba(255,255,255,.35)";ctx.beginPath();ctx.roundRect(x+3,y+3,Math.max(0,w-6),Math.min(8,h*.3),4);ctx.fill();};
  if(["Fontaine","Cuve","Noyau"].includes(label)){
@@ -651,7 +767,11 @@ function drawFurnitureShape(ctx,o,time=0){
   const cols=["#ef5350","#42a5f5","#66bb6a","#ffd740","#ab47bc","#26c6da"];
   for(let i=0;i<Math.floor((w-12)/9);i++){ctx.fillStyle=cols[i%cols.length];ctx.fillRect(x+7+i*9,y+6,6,h-12);}
   ctx.strokeStyle="rgba(37,43,56,.6)";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x+4,cy);ctx.lineTo(x+w-4,cy);ctx.stroke();
- }else if(["Lit","Hamac","Siège"].includes(label)){
+ }else if(label==="Siège"){
+  body("#2e6f5e");ctx.fillStyle="#173f36";ctx.beginPath();ctx.roundRect(x+5,y+3,w-10,10,5);ctx.fill();ctx.strokeStyle="#0d1420";ctx.lineWidth=2;ctx.stroke();
+  ctx.fillStyle="#3f9b7d";ctx.beginPath();ctx.roundRect(x+7,y+13,w-14,h-16,5);ctx.fill();ctx.stroke();
+  ctx.fillStyle="rgba(255,255,255,.35)";ctx.fillRect(x+10,y+15,w-20,3);
+ }else if(["Lit","Hamac"].includes(label)){
   body(tint(base,.45));ctx.fillStyle="#ffffff";ctx.beginPath();ctx.roundRect(x+5,y+5,w*.34,h-10,5);ctx.fill();ctx.strokeStyle="#252b38";ctx.lineWidth=1.8;ctx.stroke();
   ctx.fillStyle=base;ctx.beginPath();ctx.roundRect(x+w*.42,y+5,w*.53,h-10,5);ctx.fill();ctx.stroke();
  }else if(label==="Voiture"){
@@ -698,14 +818,20 @@ function drawFurnitureShape(ctx,o,time=0){
   body(base);ctx.strokeStyle="rgba(37,43,56,.55)";ctx.lineWidth=2;
   for(let i=1;i<5;i++){ctx.beginPath();ctx.moveTo(x+w*i/5,y+3);ctx.lineTo(x+w*i/5,y+h-3);ctx.stroke();}
  }else if(["Caisse","Congélateur","Panier"].includes(label)){
-  body(tint(base,.25));ctx.strokeStyle="rgba(37,43,56,.65)";ctx.lineWidth=2.2;
+  body(label==="Caisse"?"#2e7d5b":tint(base,.25));
+  ctx.fillStyle="rgba(255,255,255,.28)";ctx.fillRect(x+4,y+4,w-8,5);
+  ctx.fillStyle="#173f36";ctx.beginPath();ctx.roundRect(cx-10,cy-4,20,8,4);ctx.fill();ctx.strokeStyle="rgba(37,43,56,.65)";ctx.lineWidth=2.2;
   ctx.beginPath();ctx.moveTo(x+4,y+4);ctx.lineTo(x+w-4,y+h-4);ctx.moveTo(x+w-4,y+4);ctx.lineTo(x+4,y+h-4);ctx.stroke();top();
  }else{
-  // Table, bureau, paillasse, étal et mobilier générique propre.
-  body(tint(base,.18));top();
-  ctx.fillStyle="rgba(37,43,56,.75)";
-  ctx.fillRect(x+6,y+h-5,6,5);ctx.fillRect(x+w-12,y+h-5,6,5);
-  ctx.fillStyle="#ffffff";ctx.strokeStyle="rgba(37,43,56,.5)";ctx.lineWidth=1.4;
+  // Table ronde bleue, bureau, paillasse, étal : dessus, bord et face avant.
+  ctx.fillStyle="#16283a";ctx.strokeStyle="#0d1420";ctx.lineWidth=2.4;
+  ctx.beginPath();ctx.ellipse(cx,cy+7,w*.48,h*.48,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+  const topGrad=ctx.createRadialGradient(cx-w*.18,cy-h*.22,4,cx,cy,w*.55);
+  topGrad.addColorStop(0,"#8fc3e2");topGrad.addColorStop(.65,"#3d7296");topGrad.addColorStop(1,"#21445e");
+  ctx.fillStyle=topGrad;ctx.beginPath();ctx.ellipse(cx,cy,w*.48,h*.48,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.strokeStyle="rgba(224,247,250,.5)";ctx.lineWidth=2;
+  ctx.beginPath();ctx.ellipse(cx,cy,w*.34,h*.32,0,0,Math.PI*2);ctx.stroke();
+  ctx.fillStyle="#ffffff";ctx.strokeStyle="rgba(13,20,32,.65)";ctx.lineWidth=1.4;
   ctx.beginPath();ctx.roundRect(x+9,y+7,15,10,2);ctx.fill();ctx.stroke();
   ctx.fillStyle=base;ctx.beginPath();ctx.arc(x+w-14,cy,5,0,Math.PI*2);ctx.fill();ctx.stroke();
  }
@@ -717,10 +843,10 @@ function drawMinimap(game,me,time=0){
  const x=c.getContext("2d"),W=c.width,H=c.height,sx=W/1000,sy=H/700,data=game.mapData;
  const palette=data?.palette||{path:"#5e6fd6",accent:"#80deea",roomColors:["#3949ab","#00838f","#6a1b9a","#1565c0"]};
  x.clearRect(0,0,W,H);
- x.fillStyle=tint(palette.path,.62);x.fillRect(0,0,W,H);
- (data?.rooms||[]).forEach((r,i)=>{x.fillStyle=tint(r.color||palette.roomColors[i%palette.roomColors.length],.72);x.fillRect(r.x*sx,r.y*sy,r.w*sx,r.h*sy);});
- if(data?.center){x.fillStyle=tint(data.center.color,.7);x.fillRect(data.center.x*sx,data.center.y*sy,data.center.w*sx,data.center.h*sy);}
- x.fillStyle="#252b38";
+ x.fillStyle="#232936";x.fillRect(0,0,W,H);
+ (data?.rooms||[]).forEach((r,i)=>{x.fillStyle=mixColor(r.color||palette.roomColors[i%palette.roomColors.length],"#596273",.62);x.fillRect(r.x*sx,r.y*sy,r.w*sx,r.h*sy);});
+ if(data?.center){x.fillStyle="#386b8c";x.fillRect(data.center.x*sx,data.center.y*sy,data.center.w*sx,data.center.h*sy);}
+ x.fillStyle="#0d1420";
  (data?.walls||[]).forEach(w=>x.fillRect(w.x*sx,w.y*sy,Math.max(1.6,w.w*sx),Math.max(1.6,w.h*sy)));
  (game.yourTasks||[]).filter(t=>!t.completed&&typeof t.x==="number").forEach(t=>{
   x.fillStyle="#ffb300";x.strokeStyle="#252b38";x.lineWidth=1.4;
@@ -741,7 +867,7 @@ function drawOnlineWorld(time){
  const lerpAlpha=1-Math.exp(-dt/85);
  const cssW=canvas.clientWidth||760,cssH=canvas.clientHeight||520,dpr=Math.min(2,window.devicePixelRatio||1);
  if(canvas.width!==Math.round(cssW*dpr)||canvas.height!==Math.round(cssH*dpr)){canvas.width=Math.round(cssW*dpr);canvas.height=Math.round(cssH*dpr);}
- const aspect=cssW/cssH,viewW=aspect<0.9?470:aspect<1.3?600:730,viewH=viewW/aspect,scale=cssW/viewW;
+ const aspect=cssW/cssH,viewW=aspect<0.9?430:aspect<1.3?560:680,viewH=viewW/aspect,scale=cssW/viewW;
  const me=game.players.find(pl=>pl.id===state.playerId);
  const meVisual=me?gameVisualPlayers.get(me.id):null;
  const lookX=meVisual?.moving?(meVisual.dirX||0)*26:0,lookY=meVisual?.moving?(meVisual.dirY||0)*26:0;
@@ -750,7 +876,8 @@ function drawOnlineWorld(time){
  if(!gameCamera||Math.hypot(targetCamX-gameCamera.x,targetCamY-gameCamera.y)>260)gameCamera={x:targetCamX,y:targetCamY};
  gameCamera.x+=(targetCamX-gameCamera.x)*Math.min(1,lerpAlpha*1.6);gameCamera.y+=(targetCamY-gameCamera.y)*Math.min(1,lerpAlpha*1.6);
  const camX=gameCamera.x,camY=gameCamera.y; // caméra douce (anciennement .18 par image, maintenant selon le temps réel)
- ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle="#10131f";ctx.fillRect(0,0,cssW,cssH);
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle="#02040a";ctx.fillRect(0,0,cssW,cssH);
+ for(let i=0;i<90;i++){const sx=(i*97.3)%cssW,sy=(i*57.7)%cssH;ctx.fillStyle=i%5?"rgba(255,255,255,.65)":"rgba(179,229,252,.9)";ctx.beginPath();ctx.arc(sx,sy,i%11?1:1.7,0,Math.PI*2);ctx.fill();}
  ctx.save();ctx.scale(scale,scale);ctx.translate(-camX,-camY);
  drawGameMap(ctx,time);
  (game.obstacles||[]).filter(o=>o.kind!=="wall"&&o.x+o.w>camX-40&&o.x<camX+viewW+40&&o.y+o.h>camY-40&&o.y<camY+viewH+40).forEach(o=>drawFurnitureShape(ctx,o,time));
@@ -764,10 +891,12 @@ function drawOnlineWorld(time){
   ctx.save();if(ghost){ctx.globalAlpha=.58;const halo=ctx.createRadialGradient(visual.x,visual.y+floatY,4,visual.x,visual.y+floatY,42);halo.addColorStop(0,"rgba(179,229,252,.5)");halo.addColorStop(1,"rgba(179,229,252,0)");ctx.fillStyle=halo;ctx.beginPath();ctx.arc(visual.x,visual.y+floatY,42,0,Math.PI*2);ctx.fill();}
   ctx.save();ctx.fillStyle="#00000055";ctx.beginPath();ctx.ellipse(visual.x,visual.y+24,20,7,0,0,Math.PI*2);ctx.fill();ctx.restore();
   if(!ghost)drawCatDecoration(ctx,visual.x,visual.y,pl.cosmetics?.decorationId,time);
+  ctx.save();ctx.translate(visual.x,visual.y+floatY);ctx.scale(1.18,1.18);ctx.translate(-visual.x,-(visual.y+floatY));
   drawCat(ctx,visual.x,visual.y+floatY,ghost?"#b3e5fc":palette[0],ghost?"#e1f5fe":palette[1],walkPhase,pl.id===state.playerId,ghost?null:(pl.cosmetics||null),{moving:visual.moving,dirX:visual.dirX||0,dirY:visual.dirY||0,time});
+  ctx.restore();
   if(!ghost)drawCatPet(ctx,visual.x,visual.y,pl.cosmetics?.petId,walkPhase);
   ctx.restore();
-  ctx.save();ctx.font="900 12px system-ui";ctx.textAlign="center";const label=(ghost?"👻 ":"")+pl.nickname+(pl.id===state.playerId?" (toi)":"");ctx.globalAlpha=ghost?.8:1;ctx.lineJoin="round";ctx.strokeStyle="rgba(16,19,31,.92)";ctx.lineWidth=4;ctx.strokeText(label,visual.x,visual.y+floatY-36);ctx.fillStyle=ghost?"#b3e5fc":pl.id===state.playerId?"#a7ffeb":"#ffffff";ctx.fillText(label,visual.x,visual.y+floatY-36);ctx.restore();
+  ctx.save();ctx.font="950 13px system-ui";ctx.textAlign="center";const label=(ghost?"👻 ":"")+pl.nickname+(pl.id===state.playerId?" (toi)":"");ctx.globalAlpha=ghost?.8:1;ctx.lineJoin="round";ctx.strokeStyle="rgba(16,19,31,.92)";ctx.lineWidth=4;ctx.strokeText(label,visual.x,visual.y+floatY-44);ctx.fillStyle=ghost?"#b3e5fc":pl.id===state.playerId?"#a7ffeb":"#ffffff";ctx.fillText(label,visual.x,visual.y+floatY-44);ctx.restore();
   if(pl.id===state.playerId){ctx.save();ctx.strokeStyle="#00e5ff";ctx.lineWidth=2.5;ctx.globalAlpha=.8;ctx.beginPath();ctx.arc(visual.x,visual.y,28+Math.sin(time/160)*2,0,Math.PI*2);ctx.stroke();ctx.restore();}});
  (game.holograms||[]).filter(h=>h.expiresAt>Date.now()).forEach(h=>{const points=h.path||[{x:h.x,y:h.y}],elapsed=Math.max(0,Math.min(1,(Date.now()-h.createdAt)/9000)),segment=elapsed*(points.length-1),index=Math.min(points.length-2,Math.floor(segment)),fraction=segment-index,a=points[index]||points[0],b=points[index+1]||a,x=a.x+(b.x-a.x)*fraction,y=a.y+(b.y-a.y)*fraction;ctx.save();ctx.globalAlpha=.6;ctx.fillStyle="#84ffff";ctx.strokeStyle="#e0f7fa";ctx.lineWidth=3;ctx.shadowColor="#00e5ff";ctx.shadowBlur=22;ctx.beginPath();ctx.ellipse(x,y,18,24,0,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.restore();});
  drawDeathAnims(ctx,time);
@@ -780,8 +909,8 @@ function drawOnlineWorld(time){
  const flicker=dark&&!reducedMotion?Math.sin(time/90)*.03:0;
  const vig=ctx.createRadialGradient(meScreenX,meScreenY,visionPx*.45,meScreenX,meScreenY,visionPx);
  vig.addColorStop(0,"rgba(8,3,32,0)");
- vig.addColorStop(.72,"rgba(8,3,32,"+(dark?.42+flicker:.05)+")");
- vig.addColorStop(1,"rgba(5,2,25,"+(dark?.96:.52)+")");
+ vig.addColorStop(.72,"rgba(3,5,12,"+(dark?.55+flicker:.16)+")");
+ vig.addColorStop(1,"rgba(2,4,10,"+(dark?.97:.68)+")");
  ctx.fillStyle=vig;ctx.fillRect(0,0,cssW,cssH);
  if(game.sabotage?.type==="reacteur"&&!reducedMotion){
    ctx.fillStyle="rgba(255,23,68,"+(.05+.05*Math.sin(time/180))+")";ctx.fillRect(0,0,cssW,cssH);
@@ -816,13 +945,17 @@ function dockHtml(game,role){
  const dist=o=>Math.hypot(o.x-me.x,o.y-me.y);let h="";
  if(!me.alive){
   const taskG=(game.yourTasks||[]).filter(t=>!t.completed&&typeof t.x==="number"&&dist(t)<=190).sort((a,b)=>dist(a)-dist(b))[0];
-  return taskG?'<div class="action-dock"><button class="dock-btn use ghost-use" data-game-task="'+escapeHtml(taskG.id)+'">✋ UTILISER<small>'+escapeHtml(taskG.name)+'</small></button></div>':"";
+  return '<div class="action-dock"><button class="dock-btn report" type="button" disabled>🚨 SIGNALER</button>'
+   +(taskG?'<button class="dock-btn use ghost-use" data-game-task="'+escapeHtml(taskG.id)+'">✋ UTILISER<small>'+escapeHtml(taskG.name)+'</small></button>'
+    :'<button class="dock-btn use" type="button" disabled>✋ UTILISER</button>')+'</div>';
  }
  if(game.yourVent)return"";
  const task=(game.yourTasks||[]).filter(t=>!t.completed&&typeof t.x==="number"&&dist(t)<=190).sort((a,b)=>dist(a)-dist(b))[0];
- if(task)h+='<button class="dock-btn use" data-game-task="'+escapeHtml(task.id)+'">✋ UTILISER<small>'+escapeHtml(task.name)+'</small></button>';
  const body=(game.bodies||[]).filter(b=>!b.reported&&typeof b.x==="number"&&dist(b)<=260).sort((a,b)=>dist(a)-dist(b))[0];
- if(body)h+='<button class="dock-btn report" data-game-report="'+escapeHtml(body.id)+'">🚨 SIGNALER</button>';
+ h+=(body?'<button class="dock-btn report" data-game-report="'+escapeHtml(body.id)+'">🚨 SIGNALER</button>'
+   :'<button class="dock-btn report" type="button" disabled>🚨 SIGNALER</button>');
+ h+=(task?'<button class="dock-btn use" data-game-task="'+escapeHtml(task.id)+'">✋ UTILISER<small>'+escapeHtml(task.name)+'</small></button>'
+   :'<button class="dock-btn use" type="button" disabled>✋ UTILISER</button>');
  const canKill=role.team==="evil"||role.role==="Shérif"||["Pélican","Death Note"].includes(role.role)||(role.role==="Voleur"&&game.yourStolenRole);
  if(canKill){const range=["Sniper","Pélican","Death Note"].includes(role.role)?300:125;const target=game.players.filter(pl=>pl.alive&&pl.id!==state.playerId&&dist(pl)<=range).sort((a,b)=>dist(a)-dist(b))[0];
   if(target){const cd=game.killCooldownEndsAt||0;const cooling=cd>Date.now();
@@ -873,11 +1006,34 @@ function startGameClock(){
  };
  tick();state.gameClock=setInterval(tick,250);
 }
+const ROLE_PHRASES={
+ "Équipier":"Fais tes tâches et démasque les méchants.","Détective":"Inspecte un joueur pour connaître son équipe.",
+ "Shérif":"Tire sur un méchant, mais attention aux innocents.","Protecteur":"Protège un joueur des éliminations.",
+ "Inspecteur":"Vérifie les tâches réellement terminées.","Journaliste":"Publie des scoops sur les zones aperçues.",
+ "Infirmier":"Consulte les événements récents d'un joueur.","Juge":"Ton vote compte double, une fois par partie.",
+ "Médecin":"Protège un joueur pendant 20 secondes.","Ingénieur":"Utilise les passages techniques.",
+ "Scientifique":"Suis la dernière trace d'un joueur proche.","Tueur classique":"Élimine sans te faire repérer.",
+ "Métamorphe":"Prends l'apparence d'un autre joueur.","Ninja":"Deviens invisible quelques secondes.",
+ "Faussaire":"Pose une fausse preuve sur un innocent.","Hologramme":"Crée un double qui attire les regards.",
+ "Sniper":"Une cible t'est désignée de loin.","Pélican":"Sois le dernier survivant.",
+ "Mentaliste":"Devine les rôles, sans te tromper deux fois.","Death Note":"Élimine à distance, avec patience.",
+ "Voleur":"Copie le pouvoir d'un joueur proche.","Dodo":"Gagne si les autres t'éliminent au vote."};
 function roleRevealHtml(game,role){
  if(!game.yourRole||game.status!=="playing")return"";
  const key="ck-role-seen-"+game.id;try{if(sessionStorage.getItem(key))return"";sessionStorage.setItem(key,"1");}catch{}
- const team=role.team==="good"?"Tu es dans l'équipe des GENTILS : fais tes tâches et démasque les méchants !":role.team==="evil"?"Tu es dans l'équipe des MÉCHANTS : élimine sans te faire repérer !":"Tu es NEUTRE : remplis ton objectif secret pour gagner !";
- return '<div class="role-reveal" id="role-reveal"><span>TON RÔLE SECRET</span><b>'+escapeHtml(role.role)+'</b><p>'+team+'</p><button class="primary-button" data-action="close-role">C\'EST PARTI !</button></div>';
+ const teamTitle=role.team==="good"?"COÉQUIPIER":role.team==="evil"?"MÉCHANT":"NEUTRE";
+ const evilCount=game.evilCount??1;
+ const lineup=(game.roleRevealPlayers||game.players||[]).map((player,index)=>
+  '<div class="role-lineup-cat'+(player.id===state.playerId?" is-self":"")+'">'+catCanvasHtml(player,index,"role-cat")
+  +'<b>'+escapeHtml(player.nickname)+(player.id===state.playerId?" (toi)":"")+'</b>'
+  +(player.isBot?'<small>BOT</small>':"")+'</div>').join("");
+ return '<div class="role-reveal team-'+escapeHtml(role.team)+'" id="role-reveal">'
+  +'<span>TON RÔLE SECRET</span><h2>'+teamTitle+'</h2>'
+  +'<p class="role-evil-count">Il y a '+evilCount+' méchant'+(evilCount>1?"s":"")+' parmi nous</p>'
+  +'<div class="role-lineup">'+lineup+'</div>'
+  +'<p class="role-name">Ton rôle est : <b>'+escapeHtml(role.role)+'</b></p>'
+  +'<p class="role-phrase">'+escapeHtml(ROLE_PHRASES[role.role]||"Remplis ton objectif secret.")+'</p>'
+  +'<button class="primary-button" data-action="close-role">C\'EST PARTI !</button></div>';
 }
 /* ---- Réunions, votes et effets vivants ---- */
 const reducedMotion=typeof matchMedia==="function"&&matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1061,7 +1217,16 @@ function meetingAlertHtml(game){
  const meeting=game.meeting;if(!meeting||state.alertedMeetingId===meeting.id)return"";
  state.alertedMeetingId=meeting.id;
  const emergency=meeting.kind==="emergency";
- return '<div class="meeting-alert" id="meeting-alert" role="alert"><span class="meeting-alert-icon">'+(emergency?"🚨":"👻")+'</span><b>'+(emergency?"RÉUNION D'URGENCE !":"CORPS SIGNALÉ !")+'</b><p>'+escapeHtml(meeting.reporterNickname||"?")+(emergency?" a appuyé sur le bouton d'urgence !":" a signalé un corps !")+'</p></div>';
+ const reporter=(game.roleRevealPlayers||game.players||[]).find(pl=>pl.id===meeting.reportedBy)
+  ||{id:meeting.reportedBy,nickname:meeting.reporterNickname||"?",cosmetics:null};
+ const reporterIndex=Math.max(0,(game.roleRevealPlayers||game.players||[]).findIndex(pl=>pl.id===meeting.reportedBy));
+ return '<div class="meeting-alert'+(emergency?" emergency":"")+'" id="meeting-alert" role="alert">'
+  +'<div class="hazard-band" aria-hidden="true"></div>'
+  +(emergency?'<span class="meeting-alert-icon">🚨</span>'
+    :'<div class="alert-fallen-cat">'+catCanvasHtml(reporter,reporterIndex,"alert-cat")+'</div>')
+  +'<b>'+(emergency?"RÉUNION D'URGENCE !":"CORPS SIGNALÉ !")+'</b>'
+  +'<p>'+escapeHtml(meeting.reporterNickname||"?")+(emergency?" a appuyé sur le bouton d'urgence !":" a signalé un corps !")+'</p>'
+  +'<div class="hazard-band bottom" aria-hidden="true"></div></div>';
 }
 function meetingResultHtml(game){
  const result=game.lastMeetingResult;
@@ -1110,14 +1275,48 @@ function setControlMode(mode){
  saveSettings();applyControlMode();
  notify(state.settings.controls==="arrows"?"Contrôles : flèches ⬆️":"Contrôles : joystick 🕹️");
 }
-function renderOnlineGame(game){state.game=game;setScreen("play","CAT KILLEUR · PARTIE","PARTIE EN LIGNE / "+game.map);document.body.classList.add("ck-in-game");const role=game.yourRole||{role:"Inconnu",team:"unknown"},teamLabel=role.team==="good"?"GENTILS":role.team==="evil"?"MÉCHANTS":"NEUTRE";view.innerHTML='<div id="game-live" class="live-game'+(game.meeting?' meeting-locked':'')+'"><div class="live-hud"><div><span class="live-kicker">IDENTITÉ SECRÈTE</span><b>TON RÔLE : '+escapeHtml(role.role)+'</b></div><span class="team-pill '+escapeHtml(role.team)+'">'+teamLabel+'</span><div class="live-progress"><span>TÂCHES</span><span class="task-bar"><i style="width:'+(game.totalTasks?Math.round(game.taskProgress/game.totalTasks*100):0)+'%"></i></span><b>'+game.taskProgress+' / '+game.totalTasks+'</b></div><span class="ck-version-badge">'+escapeHtml(window.__CK_VERSION__||"")+'</span></div><div class="live-stage'+(game.sabotage?' sabotage-alarm':'')+'"><canvas id="game-world" width="760" height="520" aria-label="Carte de jeu vue de dessus avec personnages animés"></canvas><canvas id="game-minimap" width="150" height="105" aria-label="Mini-carte"></canvas><div class="live-map-label">'+escapeHtml(game.map)+'</div>'+objectiveHtml(game)+'<div class="live-player-count">'+(game.aliveCount??game.players.filter(p=>p.alive).length)+' JOUEURS EN VIE</div><button class="stage-fullscreen" data-action="fullscreen" type="button" aria-label="Plein écran">⛶</button><button class="actions-toggle" data-action="toggle-actions" type="button" aria-label="Objectifs et pouvoirs">☰</button>'+sabotageBannerHtml(game)+ventPanelHtml(game)+(game.meeting?'<div class="meeting-banner">🔒 RÉUNION ! Tu es bloqué sur le chat : discute, puis vote</div>':"")+meetingAlertHtml(game)+meetingResultHtml(game)+finishedHtml(game,role)+controlsHtml()+dockHtml(game,role)+roleRevealHtml(game,role)+(state.enteredGameId!==game.id&&game.status==="playing"?'<div class="game-start-countdown" id="game-start-countdown" role="alert"><b>🎮 La partie commence !</b><span id="game-start-count">3</span></div>':"")+'</div>'+meetingHtml(game)+'<div class="live-controls"><button data-game-move="up" aria-label="Monter">▲</button><div><button data-game-move="left" aria-label="Gauche">◀</button><button data-game-move="down" aria-label="Descendre">▼</button><button data-game-move="right" aria-label="Droite">▶</button></div><span>MAINTIENS POUR MARCHER</span></div><div class="live-actions"><h3>🎮 CONTRÔLES</h3>'+controlChoiceHtml()+(game.status==="finished"?'<h2>Partie terminée : '+(game.winner==="good"?"Victoire des gentils":game.winner==="neutral"?"Victoire neutre":"Victoire des méchants")+'</h2>':'')+((role.role==="Dodo")?'<p class="notice-box">Ton objectif : être éliminé pendant un vote pour gagner.</p>':role.role==="Pélican"?'<p class="notice-box">Vies restantes : '+(game.yourLives??2)+' · Tu gagnes si tu es le dernier survivant.</p>':role.role==="Mentaliste"?'<p class="notice-box">Essais utilisés : '+(game.yourGuessesUsed??0)+' · Erreurs : '+(game.yourGuessMistakes??0)+' / 2. Deux erreurs te font perdre.</p>':'')+(game.tasksHidden?'<h3>TES OBJECTIFS</h3><p class="notice-box">📡 Communications brouillées : tes tâches sont cachées. Répare l’antenne !</p>':game.yourTasks.length?'<h3>TES OBJECTIFS</h3>'+game.yourTasks.map(t=>'<div class="friend-row"><span>'+escapeHtml(t.name)+' · '+escapeHtml(t.room)+' · <small>'+escapeHtml({fils:"🔌 fils",jauge:"⏳ jauge",code:"🔢 code",tri:"🧺 tri",nettoyage:"🧹 nettoyage",interrupteurs:"💡 interrupteurs"}[t.miniGame]||"mini-jeu")+'</small></span><button class="action-button" data-game-task="'+escapeHtml(t.id)+'" '+(t.completed?'disabled':'')+'>'+(t.completed?'TERMINÉE ✓':'OUVRIR')+'</button></div>').join(''):'')+((["Médecin","Protecteur","Détective","Infirmier"].includes(role.role)&&game.status==="playing")?'<h3>POUVOIR DE RÔLE</h3><p class="notice-box">'+(role.role==="Détective"?"Inspecte un joueur proche pour connaître son équipe.":role.role==="Infirmier"?"Diagnostic : vérifie les événements récents d’un joueur, sans connaître son rôle.":"Protège un joueur proche pendant 20 secondes.")+'</p>'+game.players.filter(p=>p.alive&&(p.id===state.playerId||Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=220)).map(p=>'<button class="action-button muted" data-game-power="'+(role.role==="Détective"?"inspect":role.role==="Infirmier"?"diagnostic":"protect")+'" data-game-target="'+escapeHtml(p.id)+'">'+(role.role==="Détective"?"INSPECTER · ":role.role==="Infirmier"?"DIAGNOSTIC · ":"PROTÉGER · ")+escapeHtml(p.nickname)+'</button>').join(''):'')+(role.role==="Inspecteur"&&game.status==="playing"?'<h3>AUDIT DE L\'INSPECTEUR</h3><p class="notice-box">Vérifie les tâches réellement terminées par un joueur proche. Recharge : 45 secondes.</p>'+game.players.filter(p=>p.alive&&p.id!==state.playerId&&Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=220).map(p=>'<button class="action-button muted" data-game-power="audit" data-game-target="'+escapeHtml(p.id)+'">AUDITER · '+escapeHtml(p.nickname)+'</button>').join(''):'')+(role.role==="Journaliste"&&game.status==="playing"?'<h3>SCOOP DU JOURNALISTE</h3><p class="notice-box">Publie un article visible par tous : la zone où un joueur proche a été aperçu. Recharge : 60 secondes.</p>'+game.players.filter(p=>p.alive&&p.id!==state.playerId&&Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=300).map(p=>'<button class="action-button muted" data-game-power="scoop" data-game-target="'+escapeHtml(p.id)+'">SCOOP · '+escapeHtml(p.nickname)+'</button>').join(''):'')+(role.role==="Faussaire"&&game.status==="playing"?'<h3>FAUSSE PREUVE</h3><p class="notice-box">Pendant 30 secondes, le Détective verra ce joueur comme un méchant. Recharge : 60 secondes.</p>'+game.players.filter(p=>p.alive&&p.id!==state.playerId&&Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=220).map(p=>'<button class="action-button danger" data-game-power="forge" data-game-target="'+escapeHtml(p.id)+'">FAUSSER · '+escapeHtml(p.nickname)+'</button>').join(''):'')+(role.role==="Ingénieur"&&game.status==="playing"?'<h3>POUVOIR INGÉNIEUR</h3><p class="notice-box">Utilise les passages secrets comme les méchants : approche-toi d’une bouche et appuie sur PASSAGE.</p><button class="action-button muted" data-game-power="vent">PASSAGE TECHNIQUE</button>':'')+(role.role==="Scientifique"&&game.status==="playing"?'<h3>TRACES SCIENTIFIQUES</h3><p class="notice-box">Consulte la dernière position connue d’un joueur proche.</p>'+game.players.filter(p=>p.alive&&p.id!==state.playerId&&Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=350).map(p=>'<button class="action-button muted" data-game-power="trace" data-game-target="'+escapeHtml(p.id)+'">SUIVRE · '+escapeHtml(p.nickname)+'</button>').join(''):'')+(role.role==="Métamorphe"&&game.status==="playing"?'<h3>MÉTAMORPHOSE</h3><p class="notice-box">Prends l’apparence du pseudo d’un autre joueur pendant 15 secondes.</p><button class="action-button muted" data-game-power="disguise">SE DÉGUISER</button>':'')+(role.role==="Ninja"&&game.status==="playing"?'<h3>DISPARITION</h3><p class="notice-box">Deviens invisible aux autres pendant 8 secondes.</p><button class="action-button muted" data-game-power="vanish">DEVENIR INVISIBLE</button>':'')+(role.role==="Sniper"&&game.status==="playing"?'<h3>FLÈCHE DU SNIPER</h3><p class="notice-box">Une cible aléatoire est désignée. Tu choisis ensuite de tirer ou non.</p><button class="action-button danger" data-game-power="arrow">LANCER LA FLÈCHE</button>':'')+(role.role==="Mentaliste"&&game.status==="playing"?'<h3>DEVINER UN RÔLE</h3><p class="notice-box">Choisis un joueur proche et propose son rôle. Deux erreurs t’éliminent. Trois essais au total, sans recharge.</p>'+game.players.filter(p=>p.alive&&p.id!==state.playerId&&Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=250).map(p=>'<button class="action-button muted" data-game-power="guess" data-game-target="'+escapeHtml(p.id)+'">DEVINER · '+escapeHtml(p.nickname)+'</button>').join(''):'')+(role.role==="Voleur"&&game.status==="playing"?'<h3>VOLER UN POUVOIR</h3><p class="notice-box">Copie le pouvoir d’un joueur proche pendant 30 secondes. Aucun délai entre les vols.</p>'+game.players.filter(p=>p.alive&&p.id!==state.playerId&&Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=180).map(p=>'<button class="action-button muted" data-game-power="steal" data-game-target="'+escapeHtml(p.id)+'">VOLER · '+escapeHtml(p.nickname)+'</button>').join(''):'')+(role.role==="Hologramme"&&game.status==="playing"?'<h3>POUVOIR DE RÔLE</h3><p class="notice-box">Crée un double holographique qui suit un court trajet pendant 9 secondes. Recharge : 60 secondes.</p><button class="action-button muted" data-game-power="hologram">CRÉER UNE PROJECTION</button>':'')+((role.team==="evil"||role.role==="Shérif"||["Pélican","Death Note"].includes(role.role)||role.role==="Voleur"&&game.yourStolenRole)&&game.status==="playing"?'<h3>JOUEURS À PORTÉE</h3>'+game.players.filter(p=>p.alive&&p.id!==state.playerId&&(role.team!=="evil"||p.id!==state.playerId)&&Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=(["Sniper","Pélican","Death Note"].includes(role.role)?300:125)).map(p=>'<button class="action-button danger" data-game-kill="'+escapeHtml(p.id)+'">'+(role.role==="Shérif"?"TIRER · ":role.role==="Pélican"?"AVALER · ":role.role==="Death Note"?"DEATH NOTE · ":"ÉLIMINER · ")+escapeHtml(p.nickname)+'</button>').join('')+'<p class="notice-box">'+(role.role==="Shérif"?"Attention : si tu vises un innocent, le Shérif est éliminé.":role.role==="Pélican"?"Deux vies. Délai de 20 secondes entre deux actions.":"Délai : "+(role.role==="Death Note"?"90 secondes.":(game.settings?.killCooldownSeconds??25)+" secondes."))+'</p>':'')+(role.team==="evil"&&game.status==="playing"?'<h3>💥 SABOTAGES</h3>'+[["electricite","⚡ Panne électrique"],["reacteur","☢️ Réacteur critique"],["portes","🚪 Verrouiller les portes"],["communications","📡 Brouiller les communications"],["cantine","🍽️ Saboter la cantine"]].map(([type,label])=>'<button class="action-button danger" data-game-sabotage="'+type+'" '+(game.sabotage||(game.sabotageCooldownEndsAt||0)>Date.now()?"disabled":"")+'>'+label+'</button>').join("")+((game.sabotageCooldownEndsAt||0)>Date.now()?'<p class="notice-box">Sabotage en recharge…</p>':""):'')+(game.sabotage&&role.team!=="evil"?'<h3>🔧 RÉPARATION</h3>'+(game.sabotage.type==="portes"?'<p class="notice-box">🚪 Les portes se rouvrent toutes seules.</p>':(game.sabotage.points||[]).map(pt=>{const me3=game.players.find(pl=>pl.id===state.playerId);const d=me3?Math.round(Math.hypot(pt.x-me3.x,pt.y-me3.y)):999;return '<button class="action-button" data-game-repair="'+escapeHtml(pt.id)+'" '+(d>190?"disabled":"")+'>'+(pt.active?"✅ ":"🔧 ")+escapeHtml(pt.label)+(d>190?" ("+d+"m)":"")+'</button>';}).join("")+(game.sabotage.type==="reacteur"?'<p class="notice-box">☢️ Il faut activer les 2 consoles presque en même temps, à deux joueurs ou avec un bot.</p>':"")):'')+((game.articles&&game.articles.length)?'<h3>DERNIERS SCOOPS</h3>'+game.articles.map(a=>'<p class="notice-box">📰 '+escapeHtml(a.text)+'</p>').join(''):'')+(game.bodies.length?'<h3>ALERTES</h3>'+game.bodies.filter(b=>!b.reported).map(b=>'<button class="action-button muted" data-game-report="'+escapeHtml(b.id)+'">SIGNALER UN CORPS</button>').join(''):'')+'<p class="notice-box">'+(state.settings.controls==="arrows"?"Flèches pour bouger":"Joystick pour bouger")+' · ✋ pour les tâches · 🚨 pour signaler un corps.</p><button class="action-button muted" data-action="leave-room">QUITTER LA PARTIE</button></div></div>';const meGhost=game.players.find(pl=>pl.id===state.playerId);
+
+function currentRoomName(game){
+ const me=game.players.find(pl=>pl.id===state.playerId),data=game.mapData;
+ if(me&&data){
+  const room=(data.rooms||[]).find(r=>me.x>=r.x&&me.x<=r.x+r.w&&me.y>=r.y&&me.y<=r.y+r.h);
+  if(room)return room.name.charAt(0)+room.name.slice(1).toLocaleLowerCase("fr");
+  const c=data.center;
+  if(c&&me.x>=c.x&&me.x<=c.x+c.w&&me.y>=c.y&&me.y<=c.y+c.h)return c.label.charAt(0)+c.label.slice(1).toLocaleLowerCase("fr");
+ }
+ return game.map;
+}
+function taskHudHtml(game,role,teamLabel){
+ const tasks=game.tasksHidden
+  ?'<li class="hud-task hidden-tasks">📡 Communications brouillées</li>'
+  :(game.yourTasks||[]).length
+   ?game.yourTasks.map(t=>'<li class="hud-task'+(t.completed?" done":"")+'" data-hud-task="'+escapeHtml(t.id)+'">'
+     +(t.completed?"✅ ":"⬜ ")+escapeHtml(t.room||"Tâche")+' : '+escapeHtml(t.name)+'</li>').join("")
+   :'<li class="hud-task">Aucune tâche : surveille les autres chats 👀</li>';
+ return '<div class="live-hud video-hud"><div class="hud-tasks-box">'
+  +'<div class="live-progress"><span>TOTAL DES TÂCHES</span><span class="task-bar"><i style="width:'
+  +(game.totalTasks?Math.round(game.taskProgress/game.totalTasks*100):0)+'%"></i></span><b>'
+  +game.taskProgress+' / '+game.totalTasks+'</b></div>'
+  +'<ul class="hud-task-list">'+tasks+'</ul>'
+  +'<div class="live-role-chip"><b>TON RÔLE : '+escapeHtml(role.role)+'</b>'
+  +'<span class="team-pill '+escapeHtml(role.team)+'">'+teamLabel+'</span></div>'
+  +'</div><span class="ck-version-badge">'+escapeHtml(window.__CK_VERSION__||"")+'</span></div>';
+}
+function hudIconsHtml(game){
+ return '<div class="hud-icons">'
+  +'<button class="hud-icon-btn" data-action="toggle-actions" type="button" aria-label="Tâches, pouvoirs et réglages">📋</button>'
+  +'<button class="hud-icon-btn" data-action="toggle-minimap" type="button" aria-label="Carte">🗺️</button>'
+  +'<button class="hud-icon-btn stage-fullscreen" data-action="fullscreen" type="button" aria-label="Plein écran">⛶</button>'
+  +'</div>';
+}
+function renderOnlineGame(game){state.game=game;setScreen("play","CAT KILLEUR · PARTIE","PARTIE EN LIGNE / "+game.map);document.body.classList.add("ck-in-game");const role=game.yourRole||{role:"Inconnu",team:"unknown"},teamLabel=role.team==="good"?"GENTILS":role.team==="evil"?"MÉCHANTS":"NEUTRE";view.innerHTML='<div id="game-live" class="live-game'+(game.meeting?' meeting-locked':'')+'">'+taskHudHtml(game,role,teamLabel)+'<div class="live-stage'+(game.sabotage?' sabotage-alarm':'')+'"><canvas id="game-world" width="760" height="520" aria-label="Carte de jeu vue de dessus avec personnages animés"></canvas><canvas id="game-minimap" width="150" height="105" aria-label="Mini-carte"></canvas><div class="live-map-label" id="live-room-label">'+escapeHtml(currentRoomName(game))+'</div>'+objectiveHtml(game)+'<div class="live-player-count">'+(game.aliveCount??game.players.filter(p=>p.alive).length)+' JOUEURS EN VIE</div>'+hudIconsHtml(game)+''+sabotageBannerHtml(game)+ventPanelHtml(game)+(game.meeting?'<div class="meeting-banner">🔒 RÉUNION ! Tu es bloqué sur le chat : discute, puis vote</div>':"")+meetingAlertHtml(game)+meetingResultHtml(game)+finishedHtml(game,role)+controlsHtml()+dockHtml(game,role)+roleRevealHtml(game,role)+(state.enteredGameId!==game.id&&game.status==="playing"?'<div class="game-start-countdown" id="game-start-countdown" role="alert"><b>🎮 La partie commence !</b><span id="game-start-count">3</span></div>':"")+'</div>'+meetingHtml(game)+'<div class="live-controls"><button data-game-move="up" aria-label="Monter">▲</button><div><button data-game-move="left" aria-label="Gauche">◀</button><button data-game-move="down" aria-label="Descendre">▼</button><button data-game-move="right" aria-label="Droite">▶</button></div><span>MAINTIENS POUR MARCHER</span></div><div class="live-actions"><h3>🎮 CONTRÔLES</h3>'+controlChoiceHtml()+(game.status==="finished"?'<h2>Partie terminée : '+(game.winner==="good"?"Victoire des gentils":game.winner==="neutral"?"Victoire neutre":"Victoire des méchants")+'</h2>':'')+((role.role==="Dodo")?'<p class="notice-box">Ton objectif : être éliminé pendant un vote pour gagner.</p>':role.role==="Pélican"?'<p class="notice-box">Vies restantes : '+(game.yourLives??2)+' · Tu gagnes si tu es le dernier survivant.</p>':role.role==="Mentaliste"?'<p class="notice-box">Essais utilisés : '+(game.yourGuessesUsed??0)+' · Erreurs : '+(game.yourGuessMistakes??0)+' / 2. Deux erreurs te font perdre.</p>':'')+(game.tasksHidden?'<h3>TES OBJECTIFS</h3><p class="notice-box">📡 Communications brouillées : tes tâches sont cachées. Répare l’antenne !</p>':game.yourTasks.length?'<h3>TES OBJECTIFS</h3>'+game.yourTasks.map(t=>'<div class="friend-row"><span>'+escapeHtml(t.name)+' · '+escapeHtml(t.room)+' · <small>'+escapeHtml({fils:"🔌 fils",jauge:"⏳ jauge",code:"🔢 code",tri:"🧺 tri",nettoyage:"🧹 nettoyage",interrupteurs:"💡 interrupteurs"}[t.miniGame]||"mini-jeu")+'</small></span><button class="action-button" data-game-task="'+escapeHtml(t.id)+'" '+(t.completed?'disabled':'')+'>'+(t.completed?'TERMINÉE ✓':'OUVRIR')+'</button></div>').join(''):'')+((["Médecin","Protecteur","Détective","Infirmier"].includes(role.role)&&game.status==="playing")?'<h3>POUVOIR DE RÔLE</h3><p class="notice-box">'+(role.role==="Détective"?"Inspecte un joueur proche pour connaître son équipe.":role.role==="Infirmier"?"Diagnostic : vérifie les événements récents d’un joueur, sans connaître son rôle.":"Protège un joueur proche pendant 20 secondes.")+'</p>'+game.players.filter(p=>p.alive&&(p.id===state.playerId||Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=220)).map(p=>'<button class="action-button muted" data-game-power="'+(role.role==="Détective"?"inspect":role.role==="Infirmier"?"diagnostic":"protect")+'" data-game-target="'+escapeHtml(p.id)+'">'+(role.role==="Détective"?"INSPECTER · ":role.role==="Infirmier"?"DIAGNOSTIC · ":"PROTÉGER · ")+escapeHtml(p.nickname)+'</button>').join(''):'')+(role.role==="Inspecteur"&&game.status==="playing"?'<h3>AUDIT DE L\'INSPECTEUR</h3><p class="notice-box">Vérifie les tâches réellement terminées par un joueur proche. Recharge : 45 secondes.</p>'+game.players.filter(p=>p.alive&&p.id!==state.playerId&&Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=220).map(p=>'<button class="action-button muted" data-game-power="audit" data-game-target="'+escapeHtml(p.id)+'">AUDITER · '+escapeHtml(p.nickname)+'</button>').join(''):'')+(role.role==="Journaliste"&&game.status==="playing"?'<h3>SCOOP DU JOURNALISTE</h3><p class="notice-box">Publie un article visible par tous : la zone où un joueur proche a été aperçu. Recharge : 60 secondes.</p>'+game.players.filter(p=>p.alive&&p.id!==state.playerId&&Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=300).map(p=>'<button class="action-button muted" data-game-power="scoop" data-game-target="'+escapeHtml(p.id)+'">SCOOP · '+escapeHtml(p.nickname)+'</button>').join(''):'')+(role.role==="Faussaire"&&game.status==="playing"?'<h3>FAUSSE PREUVE</h3><p class="notice-box">Pendant 30 secondes, le Détective verra ce joueur comme un méchant. Recharge : 60 secondes.</p>'+game.players.filter(p=>p.alive&&p.id!==state.playerId&&Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=220).map(p=>'<button class="action-button danger" data-game-power="forge" data-game-target="'+escapeHtml(p.id)+'">FAUSSER · '+escapeHtml(p.nickname)+'</button>').join(''):'')+(role.role==="Ingénieur"&&game.status==="playing"?'<h3>POUVOIR INGÉNIEUR</h3><p class="notice-box">Utilise les passages secrets comme les méchants : approche-toi d’une bouche et appuie sur PASSAGE.</p><button class="action-button muted" data-game-power="vent">PASSAGE TECHNIQUE</button>':'')+(role.role==="Scientifique"&&game.status==="playing"?'<h3>TRACES SCIENTIFIQUES</h3><p class="notice-box">Consulte la dernière position connue d’un joueur proche.</p>'+game.players.filter(p=>p.alive&&p.id!==state.playerId&&Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=350).map(p=>'<button class="action-button muted" data-game-power="trace" data-game-target="'+escapeHtml(p.id)+'">SUIVRE · '+escapeHtml(p.nickname)+'</button>').join(''):'')+(role.role==="Métamorphe"&&game.status==="playing"?'<h3>MÉTAMORPHOSE</h3><p class="notice-box">Prends l’apparence du pseudo d’un autre joueur pendant 15 secondes.</p><button class="action-button muted" data-game-power="disguise">SE DÉGUISER</button>':'')+(role.role==="Ninja"&&game.status==="playing"?'<h3>DISPARITION</h3><p class="notice-box">Deviens invisible aux autres pendant 8 secondes.</p><button class="action-button muted" data-game-power="vanish">DEVENIR INVISIBLE</button>':'')+(role.role==="Sniper"&&game.status==="playing"?'<h3>FLÈCHE DU SNIPER</h3><p class="notice-box">Une cible aléatoire est désignée. Tu choisis ensuite de tirer ou non.</p><button class="action-button danger" data-game-power="arrow">LANCER LA FLÈCHE</button>':'')+(role.role==="Mentaliste"&&game.status==="playing"?'<h3>DEVINER UN RÔLE</h3><p class="notice-box">Choisis un joueur proche et propose son rôle. Deux erreurs t’éliminent. Trois essais au total, sans recharge.</p>'+game.players.filter(p=>p.alive&&p.id!==state.playerId&&Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=250).map(p=>'<button class="action-button muted" data-game-power="guess" data-game-target="'+escapeHtml(p.id)+'">DEVINER · '+escapeHtml(p.nickname)+'</button>').join(''):'')+(role.role==="Voleur"&&game.status==="playing"?'<h3>VOLER UN POUVOIR</h3><p class="notice-box">Copie le pouvoir d’un joueur proche pendant 30 secondes. Aucun délai entre les vols.</p>'+game.players.filter(p=>p.alive&&p.id!==state.playerId&&Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=180).map(p=>'<button class="action-button muted" data-game-power="steal" data-game-target="'+escapeHtml(p.id)+'">VOLER · '+escapeHtml(p.nickname)+'</button>').join(''):'')+(role.role==="Hologramme"&&game.status==="playing"?'<h3>POUVOIR DE RÔLE</h3><p class="notice-box">Crée un double holographique qui suit un court trajet pendant 9 secondes. Recharge : 60 secondes.</p><button class="action-button muted" data-game-power="hologram">CRÉER UNE PROJECTION</button>':'')+((role.team==="evil"||role.role==="Shérif"||["Pélican","Death Note"].includes(role.role)||role.role==="Voleur"&&game.yourStolenRole)&&game.status==="playing"?'<h3>JOUEURS À PORTÉE</h3>'+game.players.filter(p=>p.alive&&p.id!==state.playerId&&(role.team!=="evil"||p.id!==state.playerId)&&Math.hypot(p.x-(game.players.find(me=>me.id===state.playerId)?.x||0),p.y-(game.players.find(me=>me.id===state.playerId)?.y||0))<=(["Sniper","Pélican","Death Note"].includes(role.role)?300:125)).map(p=>'<button class="action-button danger" data-game-kill="'+escapeHtml(p.id)+'">'+(role.role==="Shérif"?"TIRER · ":role.role==="Pélican"?"AVALER · ":role.role==="Death Note"?"DEATH NOTE · ":"ÉLIMINER · ")+escapeHtml(p.nickname)+'</button>').join('')+'<p class="notice-box">'+(role.role==="Shérif"?"Attention : si tu vises un innocent, le Shérif est éliminé.":role.role==="Pélican"?"Deux vies. Délai de 20 secondes entre deux actions.":"Délai : "+(role.role==="Death Note"?"90 secondes.":(game.settings?.killCooldownSeconds??25)+" secondes."))+'</p>':'')+(role.team==="evil"&&game.status==="playing"?'<h3>💥 SABOTAGES</h3>'+[["electricite","⚡ Panne électrique"],["reacteur","☢️ Réacteur critique"],["portes","🚪 Verrouiller les portes"],["communications","📡 Brouiller les communications"],["cantine","🍽️ Saboter la cantine"]].map(([type,label])=>'<button class="action-button danger" data-game-sabotage="'+type+'" '+(game.sabotage||(game.sabotageCooldownEndsAt||0)>Date.now()?"disabled":"")+'>'+label+'</button>').join("")+((game.sabotageCooldownEndsAt||0)>Date.now()?'<p class="notice-box">Sabotage en recharge…</p>':""):'')+(game.sabotage&&role.team!=="evil"?'<h3>🔧 RÉPARATION</h3>'+(game.sabotage.type==="portes"?'<p class="notice-box">🚪 Les portes se rouvrent toutes seules.</p>':(game.sabotage.points||[]).map(pt=>{const me3=game.players.find(pl=>pl.id===state.playerId);const d=me3?Math.round(Math.hypot(pt.x-me3.x,pt.y-me3.y)):999;return '<button class="action-button" data-game-repair="'+escapeHtml(pt.id)+'" '+(d>190?"disabled":"")+'>'+(pt.active?"✅ ":"🔧 ")+escapeHtml(pt.label)+(d>190?" ("+d+"m)":"")+'</button>';}).join("")+(game.sabotage.type==="reacteur"?'<p class="notice-box">☢️ Il faut activer les 2 consoles presque en même temps, à deux joueurs ou avec un bot.</p>':"")):'')+((game.articles&&game.articles.length)?'<h3>DERNIERS SCOOPS</h3>'+game.articles.map(a=>'<p class="notice-box">📰 '+escapeHtml(a.text)+'</p>').join(''):'')+(game.bodies.length?'<h3>ALERTES</h3>'+game.bodies.filter(b=>!b.reported).map(b=>'<button class="action-button muted" data-game-report="'+escapeHtml(b.id)+'">SIGNALER UN CORPS</button>').join(''):'')+'<p class="notice-box">'+(state.settings.controls==="arrows"?"Flèches pour bouger":"Joystick pour bouger")+' · ✋ pour les tâches · 🚨 pour signaler un corps.</p><button class="action-button muted" data-action="leave-room">QUITTER LA PARTIE</button></div></div>';const meGhost=game.players.find(pl=>pl.id===state.playerId);
  if(meGhost&&!meGhost.alive&&game.status==="playing"){
   const stage=document.querySelector('.live-stage');
   if(stage&&!stage.querySelector('.ghost-banner'))stage.insertAdjacentHTML('beforeend','<div class="ghost-banner">👻 TU ES UN FANTÔME — termine tes tâches pour aider ton équipe. Les vivants ne te voient pas.</div>');
   document.querySelectorAll('.live-actions [data-game-power],[data-game-kill],[data-game-sabotage],[data-game-repair],[data-game-report],[data-game-emergency]').forEach(b=>b.remove());
-  const hudRole=document.querySelector('.live-hud b');if(hudRole)hudRole.textContent='👻 FANTÔME · '+role.role;
+  const hudRole=document.querySelector('.live-role-chip b');if(hudRole)hudRole.textContent='👻 FANTÔME · '+role.role;
  }
- if(state.spectator||!game.yourRole){const c=document.querySelector('.live-controls');if(c)c.innerHTML='<span>👀 MODE SPECTATEUR — lecture seule</span>';document.querySelectorAll('.live-actions button:not([data-action="leave-room"])').forEach(b=>b.remove());const roleEl=document.querySelector('.live-hud b');if(roleEl)roleEl.textContent='TU REGARDES LA PARTIE';}
+ if(state.spectator||!game.yourRole){const c=document.querySelector('.live-controls');if(c)c.innerHTML='<span>👀 MODE SPECTATEUR — lecture seule</span>';document.querySelectorAll('.live-actions button:not([data-action="leave-room"])').forEach(b=>b.remove());const roleEl=document.querySelector('.live-role-chip b');if(roleEl)roleEl.textContent='TU REGARDES LA PARTIE';}
  const meNow=game.players.find(pl=>pl.id===state.playerId);document.querySelectorAll('[data-game-task]').forEach(btn=>{const t=(game.yourTasks||[]).find(x=>x.id===btn.dataset.gameTask);if(t&&meNow&&typeof t.x==='number'&&!t.completed){const d=Math.round(Math.hypot(t.x-meNow.x,t.y-meNow.y));btn.textContent=d<=190?'TERMINER ✓':'VA À LA TÂCHE ('+d+'m)';btn.disabled=d>190;}});
  gameRenderCanvas=document.querySelector("#game-world");gameRenderContext=gameRenderCanvas.getContext("2d");if(state.renderedGameId!==game.id){gameVisualPlayers.clear();state.renderedGameId=game.id;gameCamera=null;}state.liveSignature=liveGameSignature(game);if(state.enteredGameId!==game.id){state.enteredGameId=game.id;let count=3;const countEl=document.querySelector("#game-start-count"),boxEl=document.querySelector("#game-start-countdown");if(boxEl){sfx("start");const tick=setInterval(()=>{count--;if(!boxEl.isConnected){clearInterval(tick);return;}if(count<=0){clearInterval(tick);boxEl.remove();return;}if(countEl)countEl.textContent=String(count);},700);}}paintSkinPreviews(view);refreshMeeting(game);startMeetingClock();startGameClock();startAmbient(game.id);fitMeetingPanel();const chatBox=document.querySelector('#chat-messages');if(chatBox)chatBox.scrollTop=chatBox.scrollHeight;const alertBox=document.querySelector("#meeting-alert");if(alertBox)setTimeout(()=>alertBox.remove(),3200);const resultBox=document.querySelector("#meeting-result");if(resultBox)setTimeout(()=>{if(resultBox.isConnected){state.seenResultId=game.lastMeetingResult?.id;resultBox.remove();}},14000);restoreJoystickKnob();refreshArrowButtons();if(gameRenderFrame)cancelAnimationFrame(gameRenderFrame);gameRenderFrame=requestAnimationFrame(drawOnlineWorld);if(state.room&&state.playerToken){const url="/api/rooms/"+state.room.code+"/stream?playerId="+encodeURIComponent(state.playerId)+"&playerToken="+encodeURIComponent(state.playerToken);state.liveStream=new EventSource(url);state.liveStream.addEventListener("game",()=>loadLiveGame());state.liveStream.addEventListener("room",event=>{try{const data=JSON.parse(event.data);if(data.room&&state.room?.code===data.room.code&&data.room.status==="waiting"){state.game=null;state.enteredGameId=null;lobbyScreen(data.room);}}catch{}});}}
 let gameMoveInFlight=false,gameMovePending=null;
@@ -1158,6 +1357,7 @@ async function toggleFullscreen(){
 }
 document.addEventListener("click",event=>{
  if(event.target.closest('[data-action="toggle-actions"]')){document.body.classList.toggle("ck-actions-open");return;}
+ if(event.target.closest('[data-action="toggle-minimap"]')){document.body.classList.toggle("ck-map-open");return;}
  if(event.target.closest('[data-action="fullscreen"]')){toggleFullscreen();return;}
  if(event.target.closest('[data-action="close-role"]')){document.querySelector("#role-reveal")?.remove();return;}
  if(event.target.closest('[data-action="close-result"]')){state.seenResultId=state.game?.lastMeetingResult?.id;document.querySelector("#meeting-result")?.remove();return;}
