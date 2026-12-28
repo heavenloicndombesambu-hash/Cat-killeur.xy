@@ -363,9 +363,9 @@ test("les nouveaux rôles sont dans le catalogue et un gentil ne peut pas fausse
 function inExpandedObstacle(x,y){return MAP_OBSTACLES.some(o=>x>o.x-14&&x<o.x+o.w+14&&y>o.y-14&&y<o.y+o.h+14);}
 test("les obstacles bloquent le passage mais on peut les contourner",()=>{
  const game=createGame(room()),p=game.players[0];
- assert.equal(MAP_OBSTACLES.length,19);
+ assert.equal(MAP_OBSTACLES.length,43); // 19 meubles + 24 murs de salles
  assert.ok(MAP_OBSTACLES.some(o=>o.label==="Fontaine"));
- assert.equal(publicGame(game,p.id).obstacles.length,19);
+ assert.equal(publicGame(game,p.id).obstacles.length,43);
  // Bureau de la pièce haut-gauche : impossible de traverser, on s'arrête au bord.
  p.x=163;p.y=70;p.lastMoveAt=0;
  movePlayer(game,p.id,163,150);

@@ -761,3 +761,49 @@ body.ck-in-game .dock-btn.kill.cooling{
  .objective-pill.urgent,body.ck-in-game .dock-btn.use,body.ck-in-game .dock-btn.report,
  body.ck-in-game .dock-btn.kill:not(:disabled),body.ck-in-game .dock-btn.vent{animation:none}
 }
+
+/* ===== Qualité pro 2026-12-28 : finition nette, contours sombres ===== */
+body.ck-in-game{background:#10131f}
+body.ck-in-game .live-game{background:#10131f}
+body.ck-in-game .live-hud{
+ background:rgba(24,29,42,.88);border:2px solid rgba(255,255,255,.28);
+ border-radius:14px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+body.ck-in-game .task-bar{border-color:rgba(255,255,255,.5);background:rgba(10,14,24,.85)}
+body.ck-in-game .task-bar i{background:linear-gradient(90deg,#2ee66b,#7dff9a)}
+body.ck-in-game #game-minimap{border:3px solid #20242e;border-radius:10px;box-shadow:0 6px 16px rgba(0,0,0,.5)}
+body.ck-in-game .live-map-label,body.ck-in-game .live-player-count{
+ background:rgba(24,29,42,.85);border:2px solid rgba(255,255,255,.25);color:#fff;
+ border-radius:999px;padding:5px 10px;font-weight:900;letter-spacing:.04em}
+.actions-toggle{background:#252b38;border:3px solid rgba(255,255,255,.55);box-shadow:0 5px 0 rgba(0,0,0,.55)}
+body.ck-in-game .dock-btn{border:3px solid #20242e;box-shadow:0 6px 0 rgba(0,0,0,.55),inset 0 3px 6px rgba(255,255,255,.45);
+ text-shadow:0 1px 2px rgba(0,0,0,.45)}
+body.ck-in-game .dock-btn:active{transform:translateY(4px);box-shadow:0 2px 0 rgba(0,0,0,.55)}
+body.ck-in-game #joystick{background:radial-gradient(circle,rgba(255,255,255,.16),rgba(24,29,42,.42));
+ border:3px solid rgba(255,255,255,.55);box-shadow:0 8px 22px rgba(0,0,0,.45)}
+body.ck-in-game #joystick-knob{background:radial-gradient(circle at 35% 30%,#ffffff,#b9c2d0 65%,#8d99ae);
+ border:3px solid #20242e}
+.arrow-btn{background:rgba(37,43,56,.82);border:3px solid rgba(255,255,255,.5);
+ box-shadow:0 5px 0 rgba(0,0,0,.5)}
+.arrow-btn.active{background:#00acc1}
+.objective-pill{background:rgba(24,29,42,.9);border-color:rgba(255,213,79,.85)}
+/* Réunion : tablette sombre propre, cartes de vote claires et lisibles. */
+.meeting-panel{background:linear-gradient(165deg,#262d3d,#171c29);border:3px solid #4b5568;
+ border-radius:18px;box-shadow:0 18px 44px rgba(0,0,0,.6)}
+.meeting-tabs button{background:#171c29;border-color:#4b5568;color:#c7cedb}
+.meeting-tabs button.active{background:#ffd54f;border-color:#20242e;color:#20242e}
+.vote-card{background:linear-gradient(170deg,#f4f6fa,#d9e0ec);border:3px solid #20242e;color:#20242e;
+ border-radius:14px;box-shadow:0 5px 0 rgba(0,0,0,.4)}
+.vote-card .vote-status{color:#1b8a43}
+.vote-card.dead .vote-status{color:#c62828}
+.vote-card.selected{border-color:#ffb300;box-shadow:0 0 0 3px rgba(255,179,0,.55),0 8px 18px rgba(0,0,0,.45)}
+.vote-card.mine{border-color:#00acc1;box-shadow:0 0 0 3px rgba(0,172,193,.5)}
+.chat-messages{background:rgba(10,14,24,.72);border:2px solid rgba(255,255,255,.14)}
+.chat-message{background:#39415a}
+.chat-message.mine{background:#00695c}
+.chat-form input{background:#10131f;border-color:#4b5568}
+.quick-chat button{background:#39415a;border-color:#5b6a84;color:#fff}
+/* Rôle, résultats, victoire : fond étoilé sombre, texte net. */
+.role-reveal,.meeting-result,.finished-overlay{
+ background:radial-gradient(circle at 50% 32%,rgba(57,65,90,.96),rgba(8,10,18,.98) 72%)}
+.role-reveal b,.finished-overlay b{text-shadow:0 4px 0 rgba(0,0,0,.45),0 0 26px rgba(0,229,255,.55)}
+.meeting-alert{background:radial-gradient(circle at 50% 38%,rgba(183,28,28,.94),rgba(10,8,20,.97))}

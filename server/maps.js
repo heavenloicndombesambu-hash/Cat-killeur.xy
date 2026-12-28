@@ -47,7 +47,7 @@ const classicObstacles = () => {
 const classicSpawns = [{ x: 500, y: 180 }, { x: 400, y: 180 }, { x: 600, y: 180 }, { x: 500, y: 520 }, { x: 400, y: 520 }, { x: 600, y: 520 }];
 const classicVents = [{ x: 70, y: 60 }, { x: 930, y: 60 }, { x: 70, y: 640 }, { x: 930, y: 640 }, { x: 500, y: 180 }];
 
-export const MAP_CATALOG = freezeDeep([
+const RAW_MAP_CATALOG = [
   {
     name: "École abandonnée", tagline: "Couloirs poussiéreux et fontaine centrale", decor: "dust",
     palette: { floor: "#283593", tile1: "#303f9f", tile2: "#26327e", path: "#5e6fd6", accent: "#80deea", roomColors: ["#3949ab", "#00838f", "#6a1b9a", "#1565c0"] },
@@ -250,7 +250,46 @@ export const MAP_CATALOG = freezeDeep([
       task("ranger-eprouvettes", "Ranger les éprouvettes", "Salle des expériences", 70, 60)
     ]
   })
-]);
+];
+
+// Murs épais avec portes : chaque salle est fermée, avec une ou deux
+// ouvertures du côté du centre de la carte. Les murs sont de vrais
+// obstacles (collisions + ligne de vue), dessinés par le client.
+const WALL_THICKNESS = 14;
+const DOOR_WIDTH = 120;
+function roomWalls(rooms) {
+  const walls = [];
+  const doors = [];
+  const seg = (x, y, w, h) => { if (w > 4 && h > 4) walls.push({ x, y, w, h, label: "Mur", kind: "wall", color: "#232936" }); };
+  for (const r of rooms) {
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    const doorSides = new Set();
+    if (cx < 430) doorSides.add("right"); else if (cx > 570) doorSides.add("left");
+    if (cy < 300) doorSides.add("bottom"); else if (cy > 400) doorSides.add("top");
+    if (!doorSides.size) doorSides.add("bottom");
+    for (const side of doorSides) {
+      doors.push(side === "top" ? { x: cx, y: r.y + 7, side } : side === "bottom" ? { x: cx, y: r.y + r.h - 7, side } : side === "left" ? { x: r.x + 7, y: cy, side } : { x: r.x + r.w - 7, y: cy, side });
+    }
+    const t = WALL_THICKNESS, gap = DOOR_WIDTH / 2;
+    // Haut / bas
+    for (const side of ["top", "bottom"]) {
+      const y = side === "top" ? r.y : r.y + r.h - t;
+      if (doorSides.has(side)) { seg(r.x, y, cx - gap - r.x, t); seg(cx + gap, y, r.x + r.w - cx - gap, t); }
+      else seg(r.x, y, r.w, t);
+    }
+    // Gauche / droite
+    for (const side of ["left", "right"]) {
+      const x = side === "left" ? r.x : r.x + r.w - t;
+      if (doorSides.has(side)) { seg(x, r.y, t, cy - gap - r.y); seg(x, cy + gap, t, r.y + r.h - cy - gap); }
+      else seg(x, r.y, t, r.h);
+    }
+  }
+  return { walls, doors };
+}
+export const MAP_CATALOG = freezeDeep(RAW_MAP_CATALOG.map(map => {
+  const { walls, doors } = roomWalls(map.rooms);
+  return { ...map, walls, doors, obstacles: [...map.obstacles, ...walls] };
+}));
 
 export const MAP_NAMES = Object.freeze(MAP_CATALOG.map(map => map.name));
 export const DEFAULT_MAP_NAME = MAP_CATALOG[0].name;
@@ -265,7 +304,7 @@ export function publicMapData(name) {
   const map = getMap(name);
   return {
     name: map.name, tagline: map.tagline, decor: map.decor,
-    palette: map.palette, center: map.center, rooms: map.rooms
+    palette: map.palette, center: map.center, rooms: map.rooms, walls: map.walls, doors: map.doors
   };
 }
 export function mapCatalogSummary() {

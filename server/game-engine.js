@@ -732,46 +732,99 @@ function botProfile(bot){return BOT_PROFILES[bot.difficulty]??BOT_PROFILES.norma
 function otherAlive(game,bot){return game.players.filter(p=>p.alive&&p.id!==bot.id&&!p.inVent);}
 function nearestOf(bot,players){return [...players].sort((a,b)=>dist(bot,a)-dist(bot,b))[0]||null;}
 
-// Chemin sur une grille de 50px (A*) quand la ligne droite est bloquée par un obstacle.
-function findBotPath(start,goal,map=getMap()){
-  if(!segmentBlocked(start.x,start.y,goal.x,goal.y,map))return [{x:goal.x,y:goal.y}];
-  const cols=20,rows=14,node=(i,j)=>({i,j,x:25+i*50,y:25+j*50});
-  const free=n=>!pointInObstacle(n.x,n.y,PLAYER_RADIUS+2,map);
-  const nearestFree=point=>{
-    let best=null,bestDist=Infinity;
-    for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){const n=node(i,j);if(free(n)&&dist(point,n)<bestDist){best=n;bestDist=dist(point,n);}}
+// Chemin des bots : A* sur une grille fine de 20 px (passe les portes et
+// les couloirs étroits des salles fermées). Grille libre en cache par carte.
+const botGridCache = new Map();
+function botGrid(map) {
+  if (botGridCache.has(map.name)) return botGridCache.get(map.name);
+  const step = 20, cols = 50, rows = 35;
+  const free = new Uint8Array(cols * rows);
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++)
+      free[j * cols + i] = pointInObstacle(10 + i * step, 10 + j * step, PLAYER_RADIUS, map) ? 0 : 1;
+  const grid = { step, cols, rows, free };
+  botGridCache.set(map.name, grid);
+  return grid;
+}
+export function findBotPath(start, goal, map = getMap()) {
+  if (!segmentBlocked(start.x, start.y, goal.x, goal.y, map)) return [{ x: goal.x, y: goal.y }];
+  const { step, cols, rows, free } = botGrid(map);
+  const nodeXY = index => ({ x: 10 + (index % cols) * step, y: 10 + Math.floor(index / cols) * step });
+  const nearestFree = point => {
+    let best = -1, bestDist = Infinity;
+    for (let index = 0; index < free.length; index++) {
+      if (!free[index]) continue;
+      const n = nodeXY(index), d = (point.x - n.x) ** 2 + (point.y - n.y) ** 2;
+      if (d < bestDist) { bestDist = d; best = index; }
+    }
     return best;
   };
-  const startNode=nearestFree(start),goalNode=nearestFree(goal);
-  if(!startNode||!goalNode)return [{x:goal.x,y:goal.y}];
-  const key=n=>n.i+","+n.j;
-  const open=[startNode],cameFrom=new Map(),nodes=new Map([[key(startNode),startNode]]);
-  const gScore=new Map([[key(startNode),0]]),closed=new Set();
-  let reached=null;
-  while(open.length){
-    open.sort((a,b)=>((gScore.get(key(a))??Infinity)+dist(a,goalNode))-((gScore.get(key(b))??Infinity)+dist(b,goalNode)));
-    const current=open.shift();
-    if(closed.has(key(current)))continue;
-    closed.add(key(current));
-    if(current.i===goalNode.i&&current.j===goalNode.j){reached=current;break;}
-    for(const [di,dj] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){
-      const next=node(current.i+di,current.j+dj);
-      if(next.i<0||next.i>=cols||next.j<0||next.j>=rows||!free(next))continue;
-      // Pas de diagonale qui coupe le coin d'un obstacle.
-      if(di&&dj&&(!free(node(current.i+di,current.j))||!free(node(current.i,current.j+dj))))continue;
-      const tentative=(gScore.get(key(current))??Infinity)+Math.hypot(di,dj)*50;
-      if(tentative<(gScore.get(key(next))??Infinity)){
-        gScore.set(key(next),tentative);cameFrom.set(key(next),key(current));nodes.set(key(next),next);
-        if(!closed.has(key(next)))open.push(next);
+  const startIndex = nearestFree(start), goalIndex = nearestFree(goal);
+  if (startIndex < 0 || goalIndex < 0) return [{ x: goal.x, y: goal.y }];
+  const goalNode = nodeXY(goalIndex);
+  const gScore = new Float64Array(cols * rows).fill(Infinity);
+  const cameFrom = new Int32Array(cols * rows).fill(-1);
+  const closed = new Uint8Array(cols * rows);
+  const heap = [], heapF = [];
+  const push = (index, f) => {
+    heap.push(index); heapF.push(f);
+    let i = heap.length - 1;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (heapF[parent] <= heapF[i]) break;
+      [heap[parent], heap[i]] = [heap[i], heap[parent]];
+      [heapF[parent], heapF[i]] = [heapF[i], heapF[parent]];
+      i = parent;
+    }
+  };
+  const pop = () => {
+    const top = heap[0], last = heap.pop(), lastF = heapF.pop();
+    if (heap.length) {
+      heap[0] = last; heapF[0] = lastF;
+      let i = 0;
+      for (;;) {
+        const left = i * 2 + 1, right = left + 1;
+        let smallest = i;
+        if (left < heap.length && heapF[left] < heapF[smallest]) smallest = left;
+        if (right < heap.length && heapF[right] < heapF[smallest]) smallest = right;
+        if (smallest === i) break;
+        [heap[smallest], heap[i]] = [heap[i], heap[smallest]];
+        [heapF[smallest], heapF[i]] = [heapF[i], heapF[smallest]];
+        i = smallest;
+      }
+    }
+    return top;
+  };
+  gScore[startIndex] = 0;
+  push(startIndex, dist(nodeXY(startIndex), goalNode));
+  let reached = false;
+  while (heap.length) {
+    const current = pop();
+    if (closed[current]) continue;
+    closed[current] = 1;
+    if (current === goalIndex) { reached = true; break; }
+    const ci = current % cols, cj = Math.floor(current / cols);
+    for (const [di, dj] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]) {
+      const ni = ci + di, nj = cj + dj;
+      if (ni < 0 || nj < 0 || ni >= cols || nj >= rows) continue;
+      const next = nj * cols + ni;
+      if (!free[next] || closed[next]) continue;
+      if (di && dj && (!free[cj * cols + ni] || !free[nj * cols + ci])) continue;
+      const tentative = gScore[current] + Math.hypot(di, dj) * step;
+      if (tentative < gScore[next]) {
+        gScore[next] = tentative; cameFrom[next] = current;
+        push(next, tentative + dist(nodeXY(next), goalNode));
       }
     }
   }
-  if(!reached)return [{x:goal.x,y:goal.y}];
-  const path=[];let cursor=reached;
-  while(cursor){path.unshift({x:cursor.x,y:cursor.y});cursor=nodes.get(cameFrom.get(key(cursor)));}
-  // Dernier tronçon vers le but exact s'il est dégagé et hors obstacle.
-  const last=path[path.length-1];
-  if(!pointInObstacle(goal.x,goal.y,PLAYER_RADIUS,map)&&!segmentBlocked(last.x,last.y,goal.x,goal.y,map))path.push({x:goal.x,y:goal.y});
+  if (!reached) return [{ x: goal.x, y: goal.y }];
+  const cells = [];
+  let cursor = goalIndex;
+  while (cursor !== -1) { cells.unshift(nodeXY(cursor)); cursor = cameFrom[cursor]; }
+  const path = cells;
+  const last = path[path.length - 1];
+  if (!pointInObstacle(goal.x, goal.y, PLAYER_RADIUS, map) && !segmentBlocked(last.x, last.y, goal.x, goal.y, map))
+    path.push({ x: goal.x, y: goal.y });
   return path;
 }
 // Déplacement interne respectant les collisions, avec glissement le long des obstacles
@@ -780,12 +833,17 @@ function moveBotTowards(game,bot,goal,profile,actions,stopDistance=0){
   if(dist(bot,goal)<=stopDistance)return 0;
   const map=gameMap(game);const waypoints=findBotPath(bot,goal,map);
   let budget=profile.speed*normalizeRoomSettings(game.settings).playerSpeed,moved=0;
-  for(let step=0;step<24&&budget>1;step++){
-    while(waypoints.length>1&&dist(bot,waypoints[0])<4)waypoints.shift();
+  for(let step=0;step<40&&budget>1;step++){
+    // Se recaler sur le point de grille proche : évite de rester coincé
+    // à quelques dixièmes de pixel du bord d'une porte.
+    while(waypoints.length>1&&dist(bot,waypoints[0])<7){
+      if(!segmentBlocked(bot.x,bot.y,waypoints[0].x,waypoints[0].y,map)){bot.x=waypoints[0].x;bot.y=waypoints[0].y;}
+      waypoints.shift();
+    }
     if(!waypoints.length)break;
-    // Vise le point de chemin le plus lointain visible en ligne droite.
+    // Vise le point visible le plus lointain parmi les prochains points.
     let targetIndex=0;
-    for(let i=waypoints.length-1;i>=0;i--){if(!segmentBlocked(bot.x,bot.y,waypoints[i].x,waypoints[i].y,map)){targetIndex=i;break;}}
+    for(let i=Math.min(waypoints.length-1,12);i>=0;i--){if(!segmentBlocked(bot.x,bot.y,waypoints[i].x,waypoints[i].y,map)){targetIndex=i;break;}}
     const target=waypoints[targetIndex];
     const toTarget=dist(bot,target);
     if(toTarget<1){waypoints.splice(0,targetIndex+1);continue;}
