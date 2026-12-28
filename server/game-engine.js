@@ -293,9 +293,30 @@ export function movePlayer(game,playerId,x,y){
   const speed=normalizeRoomSettings(game.settings).playerSpeed;
   if(Math.hypot(x-player.x,y-player.y)>85*speed+30)throw new Error("Déplacement trop rapide.");
   if(now()-(player.lastMoveAt||0)<70)throw new Error("Déplacement trop rapide.");
-  if(player.alive&&segmentBlocked(player.x,player.y,x,y,gameMap(game)))throw new Error("Un obstacle bloque le passage.");
-  if(player.alive&&doorBlocked(game,player.x,player.y,x,y))throw new Error("🚪 Porte verrouillée par le sabotage !");
-  player.x=x;player.y=y;player.lastActionAt=now();player.lastMoveAt=now();event(game,"move",{playerId,x,y});return player;
+  /* Collisions douces : au lieu de bloquer net (et d'afficher une erreur),
+     on glisse le long de l'obstacle ou de la porte — vecteur complet,
+     puis composante x seule, puis y seule, puis pas partiel jusqu'au bord.
+     Erreur seulement si aucun avancement n'est possible. */
+  let tx=x,ty=y;
+  if(player.alive){
+    const map=gameMap(game);
+    const free=(px,py)=>!segmentBlocked(player.x,player.y,px,py,map)&&!doorBlocked(game,player.x,player.y,px,py);
+    if(!free(tx,ty)){
+      const candidates=[[x,player.y],[player.x,y]];
+      const slid=candidates.find(([cx,cy])=>Math.hypot(cx-player.x,cy-player.y)>1&&free(cx,cy));
+      if(slid){[tx,ty]=slid;}
+      else{
+        // Pas partiel : avance le plus loin possible sans traverser.
+        let lo=0,hi=1;
+        for(let i=0;i<14;i++){const mid=(lo+hi)/2;
+          if(free(player.x+(x-player.x)*mid,player.y+(y-player.y)*mid))lo=mid;else hi=mid;}
+        if(lo>0.04){const dist=Math.hypot(x-player.x,y-player.y),back=Math.max(0,lo*dist-2)/dist;tx=Math.round((player.x+(x-player.x)*back)*10)/10;ty=Math.round((player.y+(y-player.y)*back)*10)/10;}
+        else if(doorBlocked(game,player.x,player.y,x,y))throw new Error("🚪 Porte verrouillée par le sabotage !");
+        else throw new Error("Un obstacle bloque le passage.");
+      }
+    }
+  }
+  player.x=tx;player.y=ty;player.lastActionAt=now();player.lastMoveAt=now();event(game,"move",{playerId,x:tx,y:ty});return player;
 }
 function taskChallenge(task){
   const type=task.miniGame||"fils";

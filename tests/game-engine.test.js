@@ -366,17 +366,21 @@ test("les obstacles bloquent le passage mais on peut les contourner",()=>{
  assert.equal(MAP_OBSTACLES.length,19);
  assert.ok(MAP_OBSTACLES.some(o=>o.label==="Fontaine"));
  assert.equal(publicGame(game,p.id).obstacles.length,19);
- // Bureau de la pièce haut-gauche : impossible de traverser.
+ // Bureau de la pièce haut-gauche : impossible de traverser, on s'arrête au bord.
  p.x=163;p.y=70;p.lastMoveAt=0;
- assert.throws(()=>movePlayer(game,p.id,163,150),/Un obstacle bloque le passage/);
+ movePlayer(game,p.id,163,150);
+ assert.ok(p.y>70&&p.y<110,"arrêt doux au bord du bureau, y="+p.y);
+ assert.equal(inExpandedObstacle(p.x,p.y),false);
  // Contournement par la droite de la rangée de bureaux.
  p.lastMoveAt=0;movePlayer(game,p.id,260,70);
  p.lastMoveAt=0;movePlayer(game,p.id,260,160);
  p.lastMoveAt=0;movePlayer(game,p.id,163,160);
  assert.equal(p.x,163);assert.equal(p.y,160);
- // Fontaine centrale.
+ // Fontaine centrale : arrêt doux au bord, jamais dedans.
  p.x=400;p.y=350;p.lastMoveAt=0;
- assert.throws(()=>movePlayer(game,p.id,500,350),/Un obstacle bloque le passage/);
+ movePlayer(game,p.id,500,350);
+ assert.ok(p.x>400&&p.x<500,"arrêt doux au bord de la fontaine, x="+p.x);
+ assert.equal(inExpandedObstacle(p.x,p.y),false);
 });
 test("les spawns et la destination du passage technique sont hors obstacle",()=>{
  for(let i=0;i<20;i++){

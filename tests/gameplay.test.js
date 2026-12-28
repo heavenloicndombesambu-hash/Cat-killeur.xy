@@ -142,7 +142,8 @@ test("sabotages : panne électrique, communications, portes, réacteur à deux",
   evil.sabotageReadyAt = 0;
   startSabotage(game, evil.id, "portes");
   good.x = 330; good.y = 350; good.lastMoveAt = 0;
-  assert.throws(() => movePlayer(game, good.id, 370, 350), /Porte verrouillée/);
+  movePlayer(game, good.id, 370, 350); // arrêt doux devant la porte verrouillée
+  assert.ok(good.x > 330 && good.x < 350, "bloqué devant la porte, x=" + good.x);
   game.sabotage.endsAt = Date.now() - 1;
   botTurn(game);
   assert.equal(game.sabotage, null);

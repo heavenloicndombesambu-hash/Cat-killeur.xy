@@ -729,3 +729,35 @@ body.ck-in-game .toast{z-index:90;bottom:calc(env(safe-area-inset-bottom,0px) + 
 .game-start-countdown b{font-size:clamp(16px,4.5vw,22px)}
 .game-start-countdown span{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#35e0c8;color:#12082e;font-size:22px;font-weight:900}
 @media(prefers-reduced-motion:reduce){.game-start-countdown{animation:none}}
+
+/* ===== Gameplay + qualité 2026-12-28 : objectif clair, boutons évidents ===== */
+/* Pastille objectif : tâche la plus proche ou réparation urgente, avec distance. */
+.objective-pill{position:absolute;top:calc(env(safe-area-inset-top,0px) + 96px);left:66px;z-index:7;
+ display:flex;align-items:center;gap:7px;max-width:calc(100vw - 210px);padding:8px 12px;
+ border:2px solid #ffd74099;border-radius:999px;background:rgba(18,8,46,.88);color:#fff;
+ font-size:12px;box-shadow:0 6px 18px #0009;backdrop-filter:blur(6px);pointer-events:none;
+ white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.objective-pill b{overflow:hidden;text-overflow:ellipsis}
+.objective-pill span{color:#ffd740;font-weight:950;font-variant-numeric:tabular-nums}
+.objective-pill.urgent{border-color:#ff8a80;background:rgba(74,0,0,.9);animation:ck-objective-urgent .8s ease-in-out infinite alternate}
+.objective-pill.urgent span{color:#ffcdd2}
+@keyframes ck-objective-urgent{from{box-shadow:0 6px 18px #0009}to{box-shadow:0 6px 22px #ff174488}}
+/* Boutons contextuels évidents : pulsation douce quand l'action est possible. */
+body.ck-in-game .dock-btn.use,body.ck-in-game .dock-btn.report,
+body.ck-in-game .dock-btn.kill:not(:disabled),body.ck-in-game .dock-btn.vent{
+ animation:ck-dock-ready 1.1s ease-in-out infinite}
+@keyframes ck-dock-ready{0%,100%{filter:brightness(1)}50%{filter:brightness(1.22)}}
+/* Recharge d'élimination : anneau de progression qui se remplit. */
+body.ck-in-game .dock-btn.kill.cooling{
+ background:conic-gradient(rgba(255,255,255,.4) var(--cd,0%),transparent var(--cd,0%)),
+ linear-gradient(145deg,#8e24aa,#4a148c);opacity:.85;filter:none;animation:none}
+@media(max-width:620px) and (orientation:portrait){
+ .objective-pill{top:calc(env(safe-area-inset-top,0px) + 92px);left:62px;max-width:calc(100vw - 176px);font-size:11px;padding:7px 10px}
+}
+@media(orientation:landscape) and (max-height:520px){
+ .objective-pill{top:calc(env(safe-area-inset-top,0px) + 58px);left:66px;max-width:calc(100vw - 220px);font-size:11px;padding:6px 10px}
+}
+@media(prefers-reduced-motion:reduce){
+ .objective-pill.urgent,body.ck-in-game .dock-btn.use,body.ck-in-game .dock-btn.report,
+ body.ck-in-game .dock-btn.kill:not(:disabled),body.ck-in-game .dock-btn.vent{animation:none}
+}

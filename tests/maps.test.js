@@ -51,7 +51,8 @@ test("collisions propres à la carte : le noyau de la station bloque, le fantôm
   const game = createGame(roomFor("Station spatiale chat", 6));
   const p = game.players[0];
   p.x = 400; p.y = 350; p.lastMoveAt = 0;
-  assert.throws(() => movePlayer(game, p.id, 500, 350), /obstacle/);
+  movePlayer(game, p.id, 500, 350); // arrêt doux au bord du noyau, jamais dedans
+  assert.ok(p.x > 400 && p.x < 500, "arrêt au bord, x=" + p.x);
   p.alive = false; p.lastMoveAt = 0;
   movePlayer(game, p.id, 500, 350);
   assert.equal(p.x, 500);
