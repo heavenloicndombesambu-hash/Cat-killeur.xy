@@ -1003,3 +1003,27 @@ body.ck-in-game .meeting-alert p{font-size:17px;font-weight:850;color:#ffe3e3;te
 .antenna-zone{position:absolute;top:0;bottom:0;background:#43a047aa;border-left:2px solid #69f0ae;border-right:2px solid #69f0ae}
 .antenna-needle{position:absolute;top:0;bottom:0;width:5px;margin-left:-2px;background:#ffd740;box-shadow:0 0 10px #ffd740}
 @media (prefers-reduced-motion:reduce){.tension-banner{animation:none}}
+
+/* Consoles caméras / plan admin + bouton central (mécaniques précises) */
+.console-panel{position:absolute;left:50%;top:12%;transform:translateX(-50%);z-index:38;width:min(680px,94vw);max-height:72dvh;overflow:auto;background:linear-gradient(160deg,rgba(10,25,47,.97),rgba(16,42,67,.97));border:2px solid #4fc3f7;border-radius:18px;box-shadow:0 18px 50px rgba(0,0,0,.65),0 0 24px rgba(79,195,247,.35);color:#e3f2fd;padding:14px}
+.console-panel>b{font-size:1.05rem;letter-spacing:.04em}
+.console-panel p{margin:6px 0 10px;color:#b3e5fc;font-size:.85rem}
+.cam-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.cam-feed{background:#071426;border:1px solid #1e5f7a;border-radius:12px;padding:9px;min-height:86px}
+.cam-feed b{display:flex;align-items:center;gap:7px;font-size:.78rem;color:#81d4fa}
+.cam-dot{width:9px;height:9px;border-radius:50%;background:#ff1744;box-shadow:0 0 10px #ff1744;animation:camBlink 1s steps(2) infinite}
+@keyframes camBlink{50%{opacity:.25}}
+.cam-player,.cam-empty,.cam-body{display:block;margin-top:6px;font-size:.85rem}
+.cam-empty{color:#78909c}.cam-body{color:#ff8a80;font-weight:800}
+.admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.admin-row{display:flex;align-items:center;gap:8px;background:#071426;border:1px solid #8a6d1f;border-radius:12px;padding:9px}
+.admin-row span{flex:1;font-size:.82rem}.admin-row em{color:#ff8a80;font-style:normal;font-weight:800}
+.dock-btn.console{background:linear-gradient(160deg,#01579b,#0277bd);color:#fff;border-color:#4fc3f7}
+@media (max-width:640px){.console-panel{top:8%;padding:11px}.cam-grid,.admin-grid{grid-template-columns:1fr 1fr}}
+@media (prefers-reduced-motion:reduce){.cam-dot{animation:none}}
+
+/* Skins moins cartoon + skins divins Hades / Zeus */
+.skin-card.divine-card{border:2px solid #ffd740;background:linear-gradient(155deg,#1b2340,#0a0d1c);box-shadow:0 0 22px rgba(255,215,64,.35),0 6px 0 rgba(0,0,0,.4)}
+.skin-card.divine-card .skin-rarity{color:#ffd740}
+.skin-card.divine-card .skin-price{color:#ffe082;font-size:1.02em}
+.skin-art{background:radial-gradient(circle at 50% 38%,#232a3d,#05070f 75%)}

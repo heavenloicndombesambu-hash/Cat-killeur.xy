@@ -180,6 +180,15 @@ ON CONFLICT (id) DO UPDATE SET
   price_cataris=EXCLUDED.price_cataris, description=EXCLUDED.description,
   category=EXCLUDED.category, is_available=TRUE;
 
+-- Skins divins ultra rares : prix exacts demandes, jamais en promo du jour.
+INSERT INTO shop_items(id,name,rarity,price_cataris,description,category,is_available) VALUES
+('hades','Hadès','Divine',50000000,'Dieu des enfers : armure obsidienne gravee, flammes bleues et violettes, aura sombre.','skin',TRUE),
+('zeus','Zeus','Divine',700000000,'Dieu de la foudre : armure d''or celeste, eclairs dores et aura divine.','skin',TRUE)
+ON CONFLICT (id) DO UPDATE SET
+  name=EXCLUDED.name, rarity=EXCLUDED.rarity,
+  price_cataris=EXCLUDED.price_cataris, description=EXCLUDED.description,
+  category=EXCLUDED.category, is_available=TRUE;
+
 -- Animaux, accessoires et decorations de salon achetables en Cataris.
 INSERT INTO shop_items(id,name,rarity,price_cataris,description,category,is_available) VALUES
 ('pet-lapin-neige','Lapin des neiges','Rare',800,'Petit lapin blanc qui te suit partout dans le salon.','pet',TRUE),

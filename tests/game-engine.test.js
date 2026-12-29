@@ -478,7 +478,7 @@ test("la victoire par les tâches reste possible après la mort d'un gentil",()=
  for(const good of goods){
    for(const task of game.tasks[good.id]){
      good.x=task.x;good.y=task.y;
-     if(game.status==="playing")completeWithMiniGame(game,good,task);
+     while(game.status==="playing"&&!task.completed)completeWithMiniGame(game,good,task); // tâche longue = 2 étapes
    }
  }
  assert.equal(game.status,"finished");

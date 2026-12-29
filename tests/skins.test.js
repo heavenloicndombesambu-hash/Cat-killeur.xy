@@ -40,9 +40,9 @@ test("20 nouveaux skins : boutique, achat, styles et base cohérents", () => {
   const shopSkins = extractArray("shopSkins");
   const shopItemIds = extractArray("shopItemIds");
   const skinIds = extractArray("SKIN_IDS");
-  assert.equal(shopSkins.length, 42); // 22 existants + 20 nouveaux
-  assert.equal(shopItemIds.length, 42);
-  assert.equal(skinIds.length, 42);
+  assert.equal(shopSkins.length, 44); // 22 existants + 20 nouveaux + Hades/Zeus divins
+  assert.equal(shopItemIds.length, 44);
+  assert.equal(skinIds.length, 44);
   assert.deepEqual(shopItemIds, skinIds);
   for (const [id, name, rarity, price, extra] of NEW_SKINS) {
     const i = skinIds.indexOf(id);
@@ -87,8 +87,10 @@ function recordingCtx() {
   const ops = [];
   const ctx = { ops };
   for (const m of ["save","restore","translate","rotate","scale","beginPath","closePath",
-    "moveTo","lineTo","quadraticCurveTo","arc","ellipse","roundRect","fillRect","stroke","fill"])
+    "moveTo","lineTo","quadraticCurveTo","arc","ellipse","roundRect","fillRect","stroke","fill","clip","setLineDash"])
     ctx[m] = (...args) => ops.push({ op: m, args });
+  const gradient={addColorStop(){}};
+  ctx.createLinearGradient=()=>gradient;ctx.createRadialGradient=()=>gradient;
   return ctx;
 }
 const pointsOf = (ops) => ops.flatMap(({ op, args }) => {
@@ -101,7 +103,7 @@ const pointsOf = (ops) => ops.flatMap(({ op, args }) => {
 });
 const near = (pts, x, y, tol = 0.6) => pts.filter(([px, py]) => Math.abs(px - x) <= tol && Math.abs(py - y) <= tol).length;
 
-test("cohérence chat : oreilles, yeux, museau, queue et pattes visibles pour les 42 skins + passe + accessoires", () => {
+test("cohérence chat : oreilles, yeux, museau, queue et pattes visibles pour les 44 skins + passe + accessoires", () => {
   const { SKIN_IDS, skinStyle, drawCat } = catModule();
   const skinIds = [...SKIN_IDS];
   for (let n = 1; n <= 27; n++) skinIds.push("pass-free-" + n, "pass-premium-" + n);

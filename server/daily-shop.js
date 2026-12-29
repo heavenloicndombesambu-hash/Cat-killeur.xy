@@ -101,6 +101,8 @@ export function dailyShopEligible(items) {
     if (!item || typeof item.id !== "string") return false;
     if (item.is_available === false || item.isAvailable === false) return false;
     if (item.id.startsWith("pass-")) return false;
+    // Skins divins (Hades 50M, Zeus 700M) : prix de base exacts, jamais en promo.
+    if (item.rarity === "Divine" || item.id === "hades" || item.id === "zeus") return false;
     const price = Number(item.price_cataris ?? item.priceCataris ?? item.price);
     return Number.isFinite(price) && price > 0;
   });

@@ -40,7 +40,7 @@ test("9 mini-jeux dont mémoire, scan et antenne, preuves vérifiées serveur", 
     { attemptId: started.attemptId, sequence: [...started.challenge.sequence] });
   assert.equal(r1.combo, 1);
   // Antenne
-  tasks[1].miniGame = "antenne"; me.x = tasks[1].x; me.y = tasks[1].y;
+  tasks[1].miniGame = "antenne"; tasks[1].kind = "courte"; tasks[1].stages = 1; me.x = tasks[1].x; me.y = tasks[1].y;
   started = startTask(game, me.id, tasks[1].id);
   assert.equal(started.challenge.type, "antenne");
   await sleep(500);

@@ -176,6 +176,7 @@ test("vision limitée : joueurs et corps lointains cachés, réunion révèle to
   assert.equal(view.players.some(p => p.id === far.id), false);
   assert.equal(view.bodies.length, 0);
   assert.equal(view.aliveCount, 10);
+  viewer.x = view.emergencyButton.x; viewer.y = view.emergencyButton.y; // bouton central
   callEmergencyMeeting(game, viewer.id);
   const meetingView = publicGame(game, viewer.id);
   assert.ok(meetingView.players.some(p => p.id === far.id), "en réunion, tout le monde est visible pour voter");
